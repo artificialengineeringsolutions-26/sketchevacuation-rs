@@ -1,0 +1,8 @@
+SketchEvacuation
+
+An evacuation screening tool by AES (Artificial Engineering Solution). Developer: Mohamed Mustafa.
+
+This is an internal AES tool. Its results are screening numbers only. They have not been reviewed or signed by a
+registered fire engineer, and they must not be used for design or approval without that review.
+
+Model > Verification in the program checks this computer's engine against the reference results that ship with it.

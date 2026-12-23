@@ -34,6 +34,32 @@ jobs:
         with:
           name: SketchEvacuation-windows
           path: dist
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$v" installer\sketchevacuation.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install it silently and start the program
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist-installer\SketchEvacuation-Setup-*.exe)[0].FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\AES\SketchEvacuation"
+          foreach ($f in 'sketchevacuation.exe','sketchevacuation-cli.exe','unins000.exe') { if (-not (Test-Path "$dir\$f")) { throw "$f was not installed" } }
+          & "$dir\sketchevacuation-cli.exe" crates\engines\tests\data\features2\queue_sfpe.json --engine sfpe
+          if ($LASTEXITCODE -ne 0) { throw "the installed command-line program failed" }
+          $app = Start-Process "$dir\sketchevacuation.exe" -PassThru
+          Start-Sleep -Seconds 8
+          if ($app.HasExited) { throw "the installed program closed by itself, exit code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SketchEvacuation-Setup
+          path: dist-installer
 
   web:
     needs: test
