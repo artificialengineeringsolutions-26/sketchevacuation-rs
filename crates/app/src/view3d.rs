@@ -1,0 +1,285 @@
+//! 3D view: an orbiting parallel projection of every floor, with optional walls, obstructions and
+//! furniture as solid shapes, stairs as sloped flights and exits as green panels.
+use crate::app::{App, FURN};
+use crate::plan::{triangulate, EXIT, STAIR};
+use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke};
+use es_core::{geom, Pt};
+
+#[derive(Clone, Copy)]
+pub struct Cam3 {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub k: f32,
+    pub pan: [f32; 2],
+    pub explode: f32,
+    pub walls: f32,
+    pub furniture_shapes: bool,
+}
+impl Default for Cam3 {
+    fn default() -> Self {
+        Cam3 {
+            yaw: -0.6,
+            pitch: 0.55,
+            k: 6.0,
+            pan: [0.0, 0.0],
+            explode: 0.0,
+            walls: 1.2,
+            furniture_shapes: true,
+        }
+    }
+}
+
+struct Face {
+    pts: Vec<Pos2>,
+    /// Triangles of a non-convex face (drawn as one mesh); None for a convex face.
+    tris: Option<Vec<[usize; 3]>>,
+    depth: f32,
+    fill: Color32,
+    stroke: Stroke,
+}
+
+pub fn ui(app: &mut App, ui: &mut egui::Ui) {
+    let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let r: Rect = resp.rect;
+    painter.rect_filled(r, 0.0, Color32::from_rgb(236, 239, 243));
+    let c3 = &mut app.cam3;
+    if resp.dragged_by(egui::PointerButton::Primary) && !ui.input(|i| i.modifiers.shift) {
+        let d = resp.drag_delta();
+        c3.yaw += d.x * 0.008;
+        c3.pitch = (c3.pitch + d.y * 0.006).clamp(0.05, 1.55);
+    } else if resp.dragged() {
+        let d = resp.drag_delta();
+        c3.pan[0] += d.x;
+        c3.pan[1] += d.y;
+    }
+    if resp.hovered() {
+        let s = ui.input(|i| i.smooth_scroll_delta.y);
+        if s != 0.0 {
+            c3.k = (c3.k * (1.0 + s * 0.0015)).clamp(0.2, 300.0);
+        }
+    }
+    let m = &app.model;
+    // centre of the model
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for rm in &m.rooms {
+        let q = geom::bounds(&rm.pts);
+        b = [
+            b[0].min(q[0]),
+            b[1].min(q[1]),
+            b[2].max(q[2]),
+            b[3].max(q[3]),
+        ];
+    }
+    if !b[0].is_finite() {
+        b = [0.0, 0.0, 1.0, 1.0];
+    }
+    let top =
+        m.floors.last().map(|f| f.z).unwrap_or(0.0) as f32 + m.floors.len() as f32 * c3.explode;
+    let (mx, my, mz) = (
+        ((b[0] + b[2]) / 2.0) as f32,
+        ((b[1] + b[3]) / 2.0) as f32,
+        top / 2.0,
+    );
+    let (cy, sy) = (c3.yaw.cos(), c3.yaw.sin());
+    let (cp, sp) = (c3.pitch.cos(), c3.pitch.sin());
+    let k = c3.k;
+    let centre = r.center() + egui::Vec2::new(c3.pan[0], c3.pan[1]);
+    let proj = |x: f64, y: f64, z: f32| -> (Pos2, f32) {
+        let (x, y, z) = (x as f32 - mx, y as f32 - my, z - mz);
+        let xr = x * cy - y * sy;
+        let yr = x * sy + y * cy;
+        let sx = xr;
+        let syv = yr * sp - z * cp;
+        let near = yr * cp + z * sp;
+        (centre + egui::Vec2::new(sx * k, syv * k), near)
+    };
+    let fz = |i: usize| m.floors[i].z as f32 + i as f32 * c3.explode;
+    let mut faces: Vec<Face> = vec![];
+    let mut push =
+        |pts3: &[(f64, f64, f32)], fill: Color32, stroke: Stroke, tris: Option<Vec<[usize; 3]>>| {
+            let mut pts = vec![];
+            let mut d = 0.0;
+            for &(x, y, z) in pts3 {
+                let (p, n) = proj(x, y, z);
+                pts.push(p);
+                d += n;
+            }
+            faces.push(Face {
+                pts,
+                tris,
+                depth: d / pts3.len() as f32,
+                fill,
+                stroke,
+            });
+        };
+    let fi = |id: &str| m.floor_index(id).unwrap_or(0);
+    for rm in &m.rooms {
+        let z = fz(fi(&rm.floor));
+        {
+            let p3: Vec<(f64, f64, f32)> = rm.pts.iter().map(|q| (q[0], q[1], z)).collect();
+            push(
+                &p3,
+                Color32::from_rgba_premultiplied(26, 38, 58, 46),
+                Stroke::NONE,
+                Some(triangulate(&rm.pts)),
+            );
+        }
+        let n = rm.pts.len();
+        for i in 0..n {
+            let (a, bb) = (rm.pts[i], rm.pts[(i + 1) % n]);
+            if c3.walls > 0.01 {
+                push(
+                    &[
+                        (a[0], a[1], z),
+                        (bb[0], bb[1], z),
+                        (bb[0], bb[1], z + c3.walls),
+                        (a[0], a[1], z + c3.walls),
+                    ],
+                    Color32::from_rgba_unmultiplied(90, 100, 115, 40),
+                    Stroke::new(0.6_f32, Color32::from_rgba_unmultiplied(60, 70, 80, 90)),
+                    None,
+                );
+            } else {
+                push(
+                    &[(a[0], a[1], z), (bb[0], bb[1], z)],
+                    Color32::TRANSPARENT,
+                    Stroke::new(0.8_f32, Color32::from_rgb(70, 110, 180)),
+                    None,
+                );
+            }
+        }
+    }
+    for o in &m.obstacles {
+        let z = fz(fi(&o.floor));
+        let kind = o.kind.as_deref().unwrap_or("");
+        let f = FURN.iter().find(|f| f.0 == kind);
+        let col = f.map(|f| f.5).unwrap_or(crate::plan::OBST);
+        let h = o.h.unwrap_or(f.map(|f| f.4).unwrap_or(1.0)) as f32;
+        for (pts, z0, z1) in crate::app::shape3d(kind, &o.pts, h, c3.furniture_shapes) {
+            prism(&mut push, &pts, z + z0, z + z1, col);
+        }
+    }
+    for l in &m.links {
+        let (za, zb) = (fz(fi(&l.floor_a)), fz(fi(&l.floor_b)));
+        let run = geom::len(l.a, l.b).max(0.01);
+        let (ux, uy) = ((l.b[0] - l.a[0]) / run, (l.b[1] - l.a[1]) / run);
+        let (px, py) = (-uy * l.width / 2.0, ux * l.width / 2.0);
+        push(
+            &[
+                (l.a[0] + px, l.a[1] + py, za),
+                (l.b[0] + px, l.b[1] + py, zb),
+                (l.b[0] - px, l.b[1] - py, zb),
+                (l.a[0] - px, l.a[1] - py, za),
+            ],
+            STAIR.gamma_multiply(0.7),
+            Stroke::new(0.8_f32, STAIR),
+            None,
+        );
+    }
+    for e in &m.exits {
+        let z = fz(fi(&e.floor));
+        push(
+            &[
+                (e.a[0], e.a[1], z),
+                (e.b[0], e.b[1], z),
+                (e.b[0], e.b[1], z + 2.1),
+                (e.a[0], e.a[1], z + 2.1),
+            ],
+            EXIT.gamma_multiply(0.8),
+            Stroke::new(1.0_f32, EXIT),
+            None,
+        );
+    }
+    if let Some(rs) = &app.agents {
+        let w = (0.4 * k).clamp(1.5, 8.0);
+        for d in rs.dots() {
+            if d.floor >= m.floors.len() {
+                continue;
+            }
+            let z = fz(d.floor);
+            let col = crate::run::dot_colour(d.frac);
+            push(
+                &[
+                    (d.x as f64, d.y as f64, z + 0.15),
+                    (d.x as f64, d.y as f64, z + 1.6),
+                ],
+                col,
+                Stroke::new(w, col),
+                None,
+            );
+        }
+    }
+    faces.sort_by(|a, b| {
+        a.depth
+            .partial_cmp(&b.depth)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for f in faces {
+        if let Some(tris) = &f.tris {
+            let mut mesh = egui::Mesh::default();
+            for p in &f.pts {
+                mesh.colored_vertex(*p, f.fill);
+            }
+            for t in tris {
+                mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
+            }
+            painter.add(Shape::mesh(mesh));
+        } else if f.pts.len() == 2 {
+            painter.line_segment([f.pts[0], f.pts[1]], f.stroke);
+        } else {
+            painter.add(Shape::convex_polygon(f.pts, f.fill, f.stroke));
+        }
+    }
+    for (i, f) in m.floors.iter().enumerate() {
+        painter.text(
+            r.left_top() + egui::Vec2::new(10.0, 10.0 + 15.0 * (m.floors.len() - 1 - i) as f32),
+            egui::Align2::LEFT_TOP,
+            format!("{} · RL {:.2} m", f.name, f.z),
+            egui::FontId::monospace(11.0),
+            Color32::from_gray(70),
+        );
+    }
+    painter.text(
+        r.left_bottom() + egui::Vec2::new(10.0, -10.0),
+        egui::Align2::LEFT_BOTTOM,
+        "Drag to orbit · Shift-drag or right-drag to pan · wheel to zoom",
+        egui::FontId::proportional(12.0),
+        Color32::from_gray(90),
+    );
+}
+
+fn prism(
+    push: &mut impl FnMut(&[(f64, f64, f32)], Color32, Stroke, Option<Vec<[usize; 3]>>),
+    pts: &[Pt],
+    z0: f32,
+    z1: f32,
+    col: Color32,
+) {
+    let n = pts.len();
+    let top: Vec<(f64, f64, f32)> = pts.iter().map(|q| (q[0], q[1], z1)).collect();
+    push(
+        &top,
+        col,
+        Stroke::new(0.5_f32, Color32::from_black_alpha(60)),
+        Some(triangulate(pts)),
+    );
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        push(
+            &[
+                (a[0], a[1], z0),
+                (b[0], b[1], z0),
+                (b[0], b[1], z1),
+                (a[0], a[1], z1),
+            ],
+            col.gamma_multiply(0.7),
+            Stroke::new(0.5_f32, Color32::from_black_alpha(60)),
+            None,
+        );
+    }
+}

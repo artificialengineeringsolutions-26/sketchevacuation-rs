@@ -1,0 +1,14 @@
+[package]
+name = "es-cli"
+description = "SketchEvacuation command line: run an engine on a saved project"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sketchevacuation-cli"
+path = "src/main.rs"
+
+[dependencies]
+es-core = { path = "../core" }
+es-engines = { path = "../engines" }
+serde_json.workspace = true

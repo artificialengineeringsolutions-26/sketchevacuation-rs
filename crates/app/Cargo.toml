@@ -1,0 +1,30 @@
+[package]
+name = "es-app"
+description = "SketchEvacuation desktop and web app (egui)"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sketchevacuation"
+path = "src/main.rs"
+
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+es-core = { path = "../core" }
+es-engines = { path = "../engines" }
+serde_json.workspace = true
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "persistence", "x11", "wayland"] }
+egui = "0.29"
+log = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = "0.15"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlCanvasElement", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"

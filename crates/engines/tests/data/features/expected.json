@@ -1,0 +1,154 @@
+{
+ "behaviour_steering": {
+  "n": 416,
+  "out": 406,
+  "time": 197.9499969482422,
+  "avg": 60.641379408942065,
+  "travel": 87.97014617919922,
+  "parked": 10,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   197,
+   134,
+   22,
+   53
+  ]
+ },
+ "behaviour_sfpe": {
+  "n": 416,
+  "out": 405,
+  "time": 213,
+  "avg": 64.65246916074811,
+  "travel": 57.888858795166016,
+  "parked": 11,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   177,
+   143,
+   22,
+   63
+  ]
+ },
+ "assisted_steering": {
+  "n": 315,
+  "out": 315,
+  "time": 149.85000610351562,
+  "avg": 54.590635167606294,
+  "travel": 111.71868896484375,
+  "parked": 0,
+  "assisted": 6,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   183,
+   84,
+   24,
+   24
+  ]
+ },
+ "assisted_refuge_sfpe": {
+  "n": 315,
+  "out": 309,
+  "time": 169.39999389648438,
+  "avg": 57.14207114245514,
+  "travel": 100.68124389648438,
+  "parked": 6,
+  "assisted": 6,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   167,
+   92,
+   22,
+   28
+  ]
+ },
+ "groups_lognormal_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 198.6999969482422,
+  "avg": 76.97716339734885,
+  "travel": 58.039249420166016,
+  "parked": 0,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   195,
+   121,
+   27,
+   73
+  ]
+ },
+ "groups_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 188.10000610351562,
+  "avg": 60.36646635028032,
+  "travel": 79.2952651977539,
+  "parked": 0,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   197,
+   155,
+   27,
+   37
+  ]
+ },
+ "arrivals_steering": {
+  "n": 456,
+  "out": 456,
+  "time": 159.5,
+  "avg": 48.29429825068566,
+  "travel": 80.43795776367188,
+  "parked": 0,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   200,
+   154,
+   30,
+   72
+  ]
+ },
+ "smoke_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 160.4499969482422,
+  "avg": 50.36454328980584,
+  "travel": 81.19818115234375,
+  "parked": 0,
+  "assisted": 0,
+  "fedMax": 0.010812882333993912,
+  "stalled": false,
+  "exits": [
+   187,
+   151,
+   26,
+   52
+  ]
+ },
+ "scenario_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 135.4499969482422,
+  "avg": 57.54447109424151,
+  "travel": 62.0289306640625,
+  "parked": 0,
+  "assisted": 0,
+  "fedMax": null,
+  "stalled": false,
+  "exits": [
+   219,
+   85,
+   112
+  ]
+ }
+}

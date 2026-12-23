@@ -1,0 +1,10 @@
+[package]
+name = "es-engines"
+description = "SketchEvacuation engines: route network, SFPE hydraulic (hand calculation), SFPE agents and steering agents"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+es-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true

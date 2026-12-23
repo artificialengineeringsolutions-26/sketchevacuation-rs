@@ -1,0 +1,9 @@
+[package]
+name = "es-core"
+description = "SketchEvacuation core: project model, geometry, occupant loads and SFPE relations"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

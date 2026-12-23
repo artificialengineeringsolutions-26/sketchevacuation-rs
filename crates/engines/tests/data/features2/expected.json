@@ -1,0 +1,725 @@
+{
+ "steps_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 172.6999969482422,
+  "avg": 53.12704324399909,
+  "travel": 60.560325622558594,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   165,
+   165,
+   32,
+   54
+  ],
+  "doors": [
+   23,
+   104,
+   40,
+   4,
+   89,
+   42,
+   106,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 173,
+  "notes": []
+ },
+ "steps_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 219.60000610351562,
+  "avg": 71.82211540839992,
+  "travel": 83.86933135986328,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   159,
+   187,
+   22,
+   48
+  ],
+  "doors": [
+   29,
+   104,
+   40,
+   9,
+   105,
+   27,
+   107,
+   11,
+   52,
+   11,
+   4,
+   83,
+   48,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 220,
+  "notes": []
+ },
+ "queue_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 161.3000030517578,
+  "avg": 53.427644221541975,
+  "travel": 76.2337417602539,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   170,
+   191,
+   22,
+   33
+  ],
+  "doors": [
+   15,
+   104,
+   29,
+   5,
+   111,
+   21,
+   106,
+   11,
+   52,
+   11,
+   4,
+   81,
+   50,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [
+   26
+  ],
+  "peak": [
+   12
+  ],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 162,
+  "notes": []
+ },
+ "queue_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 171.5500030517578,
+  "avg": 54.62668281929711,
+  "travel": 60.5805778503418,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   142,
+   188,
+   22,
+   64
+  ],
+  "doors": [
+   13,
+   104,
+   50,
+   4,
+   89,
+   42,
+   106,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [
+   42
+  ],
+  "peak": [
+   27
+  ],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 172,
+  "notes": []
+ },
+ "seats_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 239.3000030517578,
+  "avg": 73.34146626924093,
+  "travel": 84.39579772949219,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   189,
+   184,
+   24,
+   19
+  ],
+  "doors": [
+   18,
+   104,
+   36,
+   5,
+   117,
+   14,
+   124,
+   11,
+   52,
+   11,
+   4,
+   83,
+   48,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 240,
+  "notes": []
+ },
+ "seats_stay_sfpe": {
+  "n": 416,
+  "out": 398,
+  "time": 172.6999969482422,
+  "avg": 54.145351747996244,
+  "travel": 60.560325622558594,
+  "parked": 18,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   173,
+   156,
+   22,
+   47
+  ],
+  "doors": [
+   13,
+   104,
+   49,
+   4,
+   96,
+   35,
+   118,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 6,
+  "seats": 12,
+  "seatSum": 66,
+  "hist": 173,
+  "notes": []
+ },
+ "trigger_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 168.64999389648438,
+  "avg": 55.91514427358141,
+  "travel": 83.9874496459961,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   172,
+   167,
+   23,
+   54
+  ],
+  "doors": [
+   36,
+   104,
+   45,
+   4,
+   104,
+   27,
+   106,
+   11,
+   52,
+   11,
+   4,
+   83,
+   48,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [
+   90
+  ],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 169,
+  "notes": []
+ },
+ "trigger_behaviour_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 204.64999389648438,
+  "avg": 79.46201914548874,
+  "travel": 58.12868118286133,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   156,
+   139,
+   23,
+   98
+  ],
+  "doors": [
+   12,
+   104,
+   76,
+   4,
+   111,
+   20,
+   106,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [
+   351,
+   65
+  ],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 205,
+  "notes": []
+ },
+ "doors_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 166.5,
+  "avg": 53.40793267494211,
+  "travel": 83.9581298828125,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   46,
+   269,
+   40,
+   61
+  ],
+  "doors": [
+   8,
+   105,
+   53,
+   5,
+   27,
+   105,
+   111,
+   11,
+   52,
+   11,
+   4,
+   85,
+   46,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 167,
+  "notes": []
+ },
+ "doors_sfpe": {
+  "n": 416,
+  "out": 414,
+  "time": 171.6999969482422,
+  "avg": 58.10881640161005,
+  "travel": 87.71007537841797,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": true,
+  "exits": [
+   54,
+   267,
+   68,
+   25
+  ],
+  "doors": [
+   35,
+   104,
+   10,
+   4,
+   32,
+   99,
+   106,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 411,
+  "notes": []
+ },
+ "staffdoor_steering": {
+  "n": 416,
+  "out": 343,
+  "time": 162.35000610351562,
+  "avg": 50.43746362517943,
+  "travel": 81.93132781982422,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": true,
+  "exits": [
+   161,
+   119,
+   22,
+   41
+  ],
+  "doors": [
+   15,
+   31,
+   34,
+   4,
+   126,
+   5,
+   106,
+   11,
+   52,
+   11,
+   4,
+   83,
+   48,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 1,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 402,
+  "notes": []
+ },
+ "staffdoor_sfpe": {
+  "n": 416,
+  "out": 343,
+  "time": 184.4499969482422,
+  "avg": 56.78571442916511,
+  "travel": 60.55341720581055,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": true,
+  "exits": [
+   138,
+   126,
+   35,
+   44
+  ],
+  "doors": [
+   0,
+   31,
+   32,
+   4,
+   116,
+   15,
+   106,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 1,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 424,
+  "notes": []
+ },
+ "lift_doors_steering": {
+  "n": 416,
+  "out": 406,
+  "time": 168.9499969482422,
+  "avg": 52.23879299287138,
+  "travel": 72.53474426269531,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": true,
+  "exits": [
+   187,
+   143,
+   22,
+   54
+  ],
+  "doors": [
+   13,
+   104,
+   45,
+   5,
+   112,
+   10,
+   107,
+   11,
+   52,
+   9,
+   4,
+   107,
+   14,
+   45
+  ],
+  "lifts": [
+   10
+  ],
+  "warn": 1,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 408,
+  "notes": []
+ },
+ "lift_doors_sfpe": {
+  "n": 416,
+  "out": 416,
+  "time": 170.25,
+  "avg": 52.53317310510633,
+  "travel": 59.64061737060547,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   193,
+   138,
+   22,
+   63
+  ],
+  "doors": [
+   13,
+   104,
+   51,
+   4,
+   116,
+   15,
+   106,
+   11,
+   52,
+   11,
+   4,
+   11,
+   120,
+   53
+  ],
+  "lifts": [
+   15
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 171,
+  "notes": []
+ },
+ "place_priority_sfpe": {
+  "n": 416,
+  "out": 405,
+  "time": 172.6999969482422,
+  "avg": 52.9225925895167,
+  "travel": 60.560325622558594,
+  "parked": 11,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   173,
+   160,
+   22,
+   50
+  ],
+  "doors": [
+   13,
+   104,
+   44,
+   4,
+   96,
+   35,
+   113,
+   11,
+   52,
+   11,
+   4,
+   67,
+   64,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [],
+  "peak": [],
+  "trig": [],
+  "noSeat": 4,
+  "seats": 7,
+  "seatSum": 161,
+  "hist": 173,
+  "notes": []
+ },
+ "combo_steering": {
+  "n": 416,
+  "out": 416,
+  "time": 222.1999969482422,
+  "avg": 82.93521651081167,
+  "travel": 87.24108123779297,
+  "parked": 0,
+  "assisted": 0,
+  "stalled": false,
+  "exits": [
+   182,
+   175,
+   22,
+   37
+  ],
+  "doors": [
+   37,
+   104,
+   49,
+   4,
+   122,
+   10,
+   120,
+   11,
+   52,
+   11,
+   4,
+   86,
+   45,
+   53
+  ],
+  "lifts": [
+   5
+  ],
+  "warn": 0,
+  "served": [
+   26
+  ],
+  "peak": [
+   12
+  ],
+  "trig": [
+   96
+  ],
+  "noSeat": 0,
+  "seats": 0,
+  "seatSum": 0,
+  "hist": 223,
+  "notes": []
+ }
+}
