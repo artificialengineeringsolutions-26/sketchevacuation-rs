@@ -8,6 +8,7 @@
 pub mod agents;
 pub mod hydraulic;
 pub mod network;
+pub mod parity;
 
 pub struct EngineInfo {
     pub id: &'static str,
