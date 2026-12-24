@@ -9,6 +9,7 @@ pub mod agents;
 pub mod exit_need;
 pub mod hydraulic;
 pub mod network;
+pub mod parity;
 pub mod seated;
 
 pub struct EngineInfo {
