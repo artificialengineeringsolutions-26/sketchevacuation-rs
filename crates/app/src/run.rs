@@ -3,7 +3,7 @@
 //! (one a second) play back with a time slider.
 use egui::{Color32, RichText};
 use es_core::Model;
-use es_engines::agents::{self, Sim};
+use es_engines::agents::Sim;
 
 pub struct RunState {
     pub sim: Sim,
@@ -47,7 +47,8 @@ impl RunState {
     pub fn start(model: &Model, mode: &'static str) -> Result<RunState, String> {
         let mut m = model.clone();
         m.params.mode = mode.into();
-        let sim = agents::start(&m)?;
+        // a stadium starts with everyone at a seat, where that can be done (see es_engines::seated)
+        let (sim, _seated) = es_engines::seated::start(&m)?;
         Ok(RunState {
             running: !sim.done,
             sim,

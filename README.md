@@ -45,6 +45,25 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
 - Exit-width report (Widths tab): the minimum exit width for everyone to be out within a target time, by the SFPE hand
   calculation, before a run (totals) and after one (a row per exit and stair). `crates/engines/tests/exit_need.rs`
   checks it against the web app's report.
+- Stadium (ported from the web app's `stadium.js` and `sketch.js`; same project keys, so a stadium saved by either
+  app opens in the other):
+  - **Stadium sketch** view (beside 2D plan and 3D, also Model > Stadium sketch): draw a field and stands with the
+    Select, Field, Stand and Gate tools; blocks, aisles, seat rows and exits follow the design rule (FIFA / Green
+    Guide, NCC 2022, NFPA 101 / IBC) and each stand's settings; warnings for clearway, rake, aisle flow, overlaps
+    and stands with no exits; Build the model / Build and run. The sketch is saved in the project under `sketch`.
+  - **Stadium setup** (Model > Stadium setup): seating schedule and the generator (a stadium from a capacity, a
+    number of stands and the seats between aisles). File > Load the stadium example.
+  - 3D shows the stands raked, seat rows on their steps and people at their height on the rake.
+  - A run of a stadium starts with each person at a seat, as the web app does (`crates/engines/src/seated.rs`,
+    beside the engine; `agents.rs` is unchanged). This is done only for a plain stadium model; one that also uses
+    optional features (behaviours, placed people, alarms, smoke, timetabled doors) starts as any other model and
+    the results carry a warning. One small stand: 294.4 s seated (web 294.4 s), 242.1 s not seated.
+  - `crates/core/tests/stadium.rs` (7 tests) opens five stadium projects written by the web app's own code and
+    requires the same plan, seats, warnings, rooms, doors, exits, seat rows, people per room, seat positions and
+    rake heights, and 96 generator inputs against the web app's answers; `crates/engines/tests/stadium.rs` (3) the
+    run times; the app's own tests (2) drive the sketch view with pointer events.
+  - Not ported yet: the per-room "Stadium seating" editor (seats, rows, bench, standing terrace with the code
+    tables) and "Add a stand" on the Stadium setup page; rooms that carry such seating are still counted.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
 ## Logo

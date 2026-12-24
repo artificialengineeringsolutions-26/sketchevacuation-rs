@@ -194,6 +194,8 @@ pub enum Sel {
 pub enum View {
     Plan,
     View3d,
+    /// the stadium sketch: a field and stands drawn on a plan
+    Stadium,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
@@ -248,6 +250,8 @@ pub struct App {
     /// What the last IFC import found: (title line, counts, notes).
     pub ifc_note: Option<crate::setup::IfcNote>,
     pub widths_kind: usize,
+    /// Stadium sketch view and generator window
+    pub stadium: crate::stadium::StadiumUi,
 }
 
 impl App {
@@ -370,6 +374,7 @@ impl App {
             toast: None,
             repeats: Default::default(),
             widths_kind: 0,
+            stadium: Default::default(),
         }
     }
     fn fid(&self) -> String {
@@ -591,7 +596,16 @@ impl App {
         }
         self.sel = None;
     }
-    fn run(&mut self, ctx: &egui::Context) {
+    pub(crate) fn run(&mut self, ctx: &egui::Context) {
+        if self.view == View::Stadium {
+            // Run on the sketch view builds the model from the sketch first when it has changed
+            let has = !crate::stadium::sketch(self).stands.is_empty();
+            if has && (self.stadium.dirty || self.model.rooms.is_empty()) {
+                crate::stadium::build(self, ctx, false);
+                self.engine = 1;
+            }
+            self.view = View::View3d;
+        }
         if self.engine > 0 {
             let mode = if self.engine == 1 { "sfpe" } else { "steering" };
             match run::RunState::start(&self.model, mode) {
@@ -758,6 +772,10 @@ impl App {
                     self.open_text(ctx, SAMPLE, "Sample building");
                     ui.close_menu();
                 }
+                if ui.button("Load the stadium example").on_hover_text("10,000 seats in two facing stands with 20 wheelchair spaces and 20 companion seats. It replaces the model (Undo brings it back).").clicked() {
+                    crate::stadium::load_generated_example(self, ctx);
+                    ui.close_menu();
+                }
             });
             ui.menu_button("Model", |ui| {
                 if ui.button("Verification…").on_hover_text("Check this computer's engine against the web engine on 25 built-in projects").clicked() {
@@ -766,6 +784,14 @@ impl App {
                 }
                 if ui.button("High-rise quick setup…").clicked() {
                     self.show_highrise = true;
+                    ui.close_menu();
+                }
+                if ui.button("Stadium setup…").on_hover_text("The seating schedule, and a whole stadium from a capacity, a number of stands and the seats between aisles").clicked() {
+                    self.stadium.show_gen = true;
+                    ui.close_menu();
+                }
+                if ui.button("Stadium sketch").on_hover_text("Draw a field and stands, then build the model from them").clicked() {
+                    self.view = View::Stadium;
                     ui.close_menu();
                 }
                 if ui.button("Widths of exits and stairs").clicked() {
@@ -834,7 +860,7 @@ impl App {
             });
         });
     }
-    fn undo_once(&mut self) {
+    pub(crate) fn undo_once(&mut self) {
         if let Some(m) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.model, m));
             self.sel = None;
@@ -909,6 +935,8 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.view, View::Plan, "2D plan");
             ui.selectable_value(&mut self.view, View::View3d, "3D");
+            ui.selectable_value(&mut self.view, View::Stadium, "Stadium sketch")
+                .on_hover_text("Draw a field and stands; build them into rooms, aisles, seat rows and exits.");
             ui.separator();
             if self.view == View::Plan {
                 for (t, n, k) in [
@@ -932,6 +960,26 @@ impl App {
                     }
                 }
                 ui.separator();
+            }
+            if self.view == View::Stadium {
+                for (t, n, k, tip) in crate::stadium::TOOLS {
+                    if ui
+                        .selectable_label(self.stadium.tool == t, n)
+                        .on_hover_text(format!("{tip} (shortcut {k})"))
+                        .clicked()
+                    {
+                        self.stadium.tool = t;
+                        self.stadium.pending = None;
+                    }
+                }
+                ui.separator();
+                ui.checkbox(&mut self.stadium.ortho, "Ortho").on_hover_text("Keep new lines level or upright (F8; Shift does it for one line)");
+                ui.checkbox(&mut self.stadium.snap, "Snap").on_hover_text("Snap to the 0.5 m grid (F9). Field corners, field edges and the ends of stands always snap.");
+                ui.checkbox(&mut self.labels, "Labels");
+                if ui.button("Fit").clicked() {
+                    self.stadium.cam.fitted = false;
+                }
+                return;
             }
             let names: Vec<String> = self
                 .model
@@ -958,6 +1006,11 @@ impl App {
         // tool options line (fixed height so the canvas does not jump)
         ui.horizontal(|ui| {
             ui.set_min_height(24.0);
+            if self.view == View::Stadium {
+                let tip = crate::stadium::TOOLS.iter().find(|t| t.0 == self.stadium.tool).map(|t| t.3).unwrap_or("");
+                ui.label(RichText::new(tip).weak());
+                return;
+            }
             match self.tool {
                 Tool::Furniture if self.view == View::Plan => {
                     egui::ComboBox::from_id_salt("furn").selected_text(FURN[self.furn].1).show_ui(ui, |ui| {
@@ -1800,6 +1853,7 @@ impl eframe::App for App {
         crate::setup::ifc_window(self, ctx);
         // keyboard
         let typing = ctx.wants_keyboard_input();
+        let stad = self.view == View::Stadium;
         if !typing {
             ctx.input(|i| {
                 for (k, t) in [
@@ -1813,14 +1867,16 @@ impl eframe::App for App {
                     (egui::Key::W, Tool::Wall),
                     (egui::Key::P, Tool::People),
                 ] {
-                    if i.key_pressed(k) && !i.modifiers.command {
+                    if !stad && i.key_pressed(k) && !i.modifiers.command {
                         self.tool = t;
                         self.draft.clear();
                     }
                 }
             });
-            if ctx
-                .input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+            if !stad
+                && ctx.input(|i| {
+                    i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
+                })
             {
                 self.delete_sel();
             }
@@ -1966,6 +2022,10 @@ impl eframe::App for App {
             .default_width(360.0)
             .max_width(520.0)
             .show(ctx, |ui| {
+                if self.view == View::Stadium {
+                    crate::stadium::panel(self, ui);
+                    return;
+                }
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.side, Side::Props, "Properties");
                     ui.selectable_value(&mut self.side, Side::Setup, "Set-up");
@@ -1986,6 +2046,9 @@ impl eframe::App for App {
         if self.show_highrise {
             self.highrise_window(ctx);
         }
+        if self.stadium.show_gen {
+            crate::stadium::gen_window(self, ctx);
+        }
         if self.repeats.tick() {
             ctx.request_repaint();
         }
@@ -2000,6 +2063,7 @@ impl eframe::App for App {
             .frame(egui::Frame::none())
             .show(ctx, |ui| match self.view {
                 View::Plan => plan::ui(self, ui),
+                View::Stadium => crate::stadium::canvas(self, ui),
                 View::View3d => {
                     if self.view == View::View3d {
                         egui::Frame::none()

@@ -8,6 +8,7 @@ pub mod loads;
 pub mod model;
 pub mod people;
 pub mod sfpe;
+pub mod stadium;
 pub mod usage;
 
 pub use model::{Floor, Link, Model, Obstacle, Opening, Params, Profile, Pt, Room};

@@ -3,6 +3,7 @@ mod app;
 mod plan;
 mod run;
 mod setup;
+mod stadium;
 mod verify;
 mod view3d;
 

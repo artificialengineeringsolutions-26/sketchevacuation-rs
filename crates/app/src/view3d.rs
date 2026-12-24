@@ -118,8 +118,49 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             });
         };
     let fi = |id: &str| m.floor_index(id).unwrap_or(0);
+    // stadium stands: raked aisles and seat blocks are drawn at their height
+    let raked: Vec<usize> = (0..m.rooms.len())
+        .filter(|i| es_core::stadium::has_rake(&m.rooms[*i]))
+        .collect();
+    let rake_at = |floor: &str, x: f64, y: f64, tol: f64| -> f32 {
+        raked
+            .iter()
+            .map(|i| &m.rooms[*i])
+            .filter(|rm| rm.floor == floor)
+            .find(|rm| {
+                let b = geom::bounds(&rm.pts);
+                x >= b[0] - tol && x <= b[2] + tol && y >= b[1] - tol && y <= b[3] + tol
+                    && (tol > 0.0 || geom::point_in_poly(x, y, &rm.pts))
+            })
+            .map(|rm| es_core::stadium::rake_z(rm, x, y) as f32)
+            .unwrap_or(0.0)
+    };
     for rm in &m.rooms {
         let z = fz(fi(&rm.floor));
+        if es_core::stadium::has_rake(rm) {
+            let zr = |q: &Pt| z + es_core::stadium::rake_z(rm, q[0], q[1]) as f32;
+            let p3: Vec<(f64, f64, f32)> = rm.pts.iter().map(|q| (q[0], q[1], zr(q))).collect();
+            let block = rm.extra.get("stadium").and_then(|v| v.as_str()) == Some("block");
+            push(
+                &p3,
+                if block {
+                    Color32::from_rgba_unmultiplied(47, 111, 208, 46)
+                } else {
+                    Color32::from_rgba_unmultiplied(250, 250, 252, 200)
+                },
+                Stroke::NONE,
+                Some(triangulate(&rm.pts)),
+            );
+            for i in 0..p3.len() {
+                push(
+                    &[p3[i], p3[(i + 1) % p3.len()]],
+                    Color32::TRANSPARENT,
+                    Stroke::new(0.8_f32, Color32::from_rgb(70, 110, 180)),
+                    None,
+                );
+            }
+            continue;
+        }
         {
             let p3: Vec<(f64, f64, f32)> = rm.pts.iter().map(|q| (q[0], q[1], z)).collect();
             push(
@@ -160,6 +201,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         let f = FURN.iter().find(|f| f.0 == kind);
         let col = f.map(|f| f.5).unwrap_or(crate::plan::OBST);
         let h = o.h.unwrap_or(f.map(|f| f.4).unwrap_or(1.0)) as f32;
+        // a seat row sits on its step of the rake
+        let z = z + o.extra.get("z0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         for (pts, z0, z1) in crate::app::shape3d(kind, &o.pts, h, c3.furniture_shapes) {
             prism(&mut push, &pts, z + z0, z + z1, col);
         }
@@ -182,7 +225,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         );
     }
     for e in &m.exits {
-        let z = fz(fi(&e.floor));
+        let z = fz(fi(&e.floor))
+            + rake_at(&e.floor, (e.a[0] + e.b[0]) / 2.0, (e.a[1] + e.b[1]) / 2.0, 0.06);
         push(
             &[
                 (e.a[0], e.a[1], z),
@@ -201,7 +245,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             if d.floor >= m.floors.len() {
                 continue;
             }
-            let z = fz(d.floor);
+            let mut z = fz(d.floor);
+            if !raked.is_empty() {
+                z += rake_at(&m.floors[d.floor].id, d.x as f64, d.y as f64, 0.0);
+            }
             let col = crate::run::dot_colour(d.frac);
             push(
                 &[

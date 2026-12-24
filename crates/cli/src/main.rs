@@ -57,7 +57,8 @@ fn main() {
         .and_then(|w| w[1].parse().ok())
         .unwrap_or(2000.0);
     let t0 = std::time::Instant::now();
-    match es_engines::agents::run(&m, max_t) {
+    // a stadium starts with everyone at a seat where that can be done, as in the app
+    match es_engines::seated::run(&m, max_t).map(|r| r.0) {
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1)
