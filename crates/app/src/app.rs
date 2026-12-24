@@ -178,6 +178,7 @@ pub enum Tool {
     Obstruction,
     Furniture,
     Wall,
+    People,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sel {
@@ -186,6 +187,8 @@ pub enum Sel {
     Exit(usize),
     Link(usize),
     Obstacle(usize),
+    /// a person placed one by one (index into the project's `people`)
+    Person(usize),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum View {
@@ -218,6 +221,10 @@ pub struct App {
     pub furn_rot: bool,
     pub wall_t: f64,
     pub stair_w: f64,
+    /// People tool: how many per click, spacing (m) and profile id
+    pub ppl_n: usize,
+    pub ppl_gap: f64,
+    pub ppl_prof: String,
     pub undo: Vec<Model>,
     pub redo: Vec<Model>,
     pub result: Option<hydraulic::Result>,
@@ -343,6 +350,9 @@ impl App {
             furn_rot: false,
             wall_t: 0.2,
             stair_w: 1.2,
+            ppl_n: 1,
+            ppl_gap: 0.7,
+            ppl_prof: String::new(),
             undo: vec![],
             redo: vec![],
             result: None,
@@ -545,6 +555,13 @@ impl App {
                 mv(&mut m.links[i].a);
                 mv(&mut m.links[i].b)
             }
+            Sel::Person(i) => {
+                if let Some(p) = m.extra.get_mut("people").and_then(|v| v.get_mut(i)) {
+                    let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+                    p["x"] = serde_json::json!(r3(p["x"].as_f64().unwrap_or(0.0) + dx));
+                    p["y"] = serde_json::json!(r3(p["y"].as_f64().unwrap_or(0.0) + dy));
+                }
+            }
         }
     }
     fn delete_sel(&mut self) {
@@ -557,6 +574,13 @@ impl App {
             Sel::Exit(i) => drop(m.exits.remove(i)),
             Sel::Link(i) => drop(m.links.remove(i)),
             Sel::Obstacle(i) => drop(m.obstacles.remove(i)),
+            Sel::Person(i) => {
+                if let Some(a) = m.extra.get_mut("people").and_then(|v| v.as_array_mut()) {
+                    if i < a.len() {
+                        a.remove(i);
+                    }
+                }
+            }
         }
         self.sel = None;
     }
@@ -889,6 +913,7 @@ impl App {
                     (Tool::Obstruction, "Obstruction", "B"),
                     (Tool::Furniture, "Furniture", "F"),
                     (Tool::Wall, "Wall", "W"),
+                    (Tool::People, "People", "P"),
                 ] {
                     if ui
                         .selectable_label(self.tool == t, n)
@@ -947,6 +972,20 @@ impl App {
                 Tool::Room | Tool::Obstruction => {
                     ui.label(RichText::new("Click the corners; click the first corner, press Enter or right-click to finish.").weak());
                 }
+                Tool::People if self.view == View::Plan => {
+                    if !self.model.profiles.iter().any(|q| q.id == self.ppl_prof) {
+                        self.ppl_prof = self.model.profiles.first().map(|q| q.id.clone()).unwrap_or_default();
+                    }
+                    let cur = self.model.profiles.iter().find(|q| q.id == self.ppl_prof).map(|q| q.name.clone()).unwrap_or_default();
+                    egui::ComboBox::from_id_salt("ppl_prof").selected_text(cur).show_ui(ui, |ui| {
+                        for q in &self.model.profiles {
+                            ui.selectable_value(&mut self.ppl_prof, q.id.clone(), &q.name);
+                        }
+                    });
+                    ui.add(egui::DragValue::new(&mut self.ppl_n).range(1..=2000).prefix("How many "));
+                    ui.add(egui::DragValue::new(&mut self.ppl_gap).range(0.4..=5.0).speed(0.05).prefix("Spacing ").suffix(" m"));
+                    ui.label(RichText::new("Click inside a room. They are added to the room's own count.").weak());
+                }
                 Tool::Door | Tool::Exit => {
                     ui.label(RichText::new("Click both ends of the opening on a room edge.").weak());
                 }
@@ -962,7 +1001,10 @@ impl App {
             ui.heading("Properties");
             ui.label("Nothing selected. Pick something on the plan.");
             ui.separator();
-            let total: u32 = self.model.rooms.iter().map(loads::room_load).sum();
+            let placed = es_core::people::list(&self.model).len();
+            let (_, lost) = es_core::people::counts(&self.model);
+            let total: u32 =
+                self.model.rooms.iter().map(loads::room_load).sum::<u32>() + (placed - lost) as u32;
             ui.label(format!(
                 "{} floors · {} rooms · {} people",
                 self.model.floors.len(),
@@ -976,6 +1018,19 @@ impl App {
                 self.model.links.len(),
                 self.model.obstacles.len()
             ));
+            if placed > 0 {
+                ui.separator();
+                ui.label(format!("{placed} people placed one by one (People tool), on top of the rooms' own counts."));
+                if lost > 0 {
+                    ui.colored_label(Color32::from_rgb(180, 60, 30), format!("{lost} of them stand outside every room and are left out of a run. Move them into a room."));
+                }
+                if ui.button("Remove all placed people").clicked() {
+                    self.push_undo();
+                    self.model
+                        .extra
+                        .insert("people".into(), serde_json::json!([]));
+                }
+            }
             return;
         };
         let mut changed = false;
@@ -1161,6 +1216,53 @@ impl App {
                     changed = true;
                 }
                 ui.label("People walk around it; the height and kind are for the 3D view.");
+            }
+            Sel::Person(i) => {
+                ui.heading("Placed person");
+                let profs: Vec<(String, String)> = self
+                    .model
+                    .profiles
+                    .iter()
+                    .map(|q| (q.id.clone(), q.name.clone()))
+                    .collect();
+                let here = es_core::people::list(&self.model).get(i).cloned();
+                if let (Some((fl, x, y, cur)), Some(p)) = (
+                    here,
+                    self.model
+                        .extra
+                        .get_mut("people")
+                        .and_then(|v| v.get_mut(i)),
+                ) {
+                    let mut pick = cur.clone();
+                    egui::ComboBox::from_label("Profile")
+                        .selected_text(
+                            profs
+                                .iter()
+                                .find(|q| q.0 == cur)
+                                .map(|q| q.1.clone())
+                                .unwrap_or_default(),
+                        )
+                        .show_ui(ui, |ui| {
+                            for q in &profs {
+                                ui.selectable_value(&mut pick, q.0.clone(), &q.1);
+                            }
+                        });
+                    if pick != cur {
+                        p["profile"] = serde_json::json!(pick);
+                        changed = true;
+                    }
+                    ui.label(format!("x {x:.2} m · y {y:.2} m"));
+                    match es_core::people::room_at(&self.model, &fl, x, y) {
+                        Some(ri) => ui.label(format!(
+                            "In {}. Counted on top of the room's own load.",
+                            self.model.rooms[ri].name
+                        )),
+                        None => ui.colored_label(
+                            Color32::from_rgb(180, 60, 30),
+                            "Outside every room: left out of a run. Move them into a room.",
+                        ),
+                    };
+                }
             }
         }
         ui.separator();
@@ -1542,6 +1644,7 @@ impl eframe::App for App {
                     (egui::Key::B, Tool::Obstruction),
                     (egui::Key::F, Tool::Furniture),
                     (egui::Key::W, Tool::Wall),
+                    (egui::Key::P, Tool::People),
                 ] {
                     if i.key_pressed(k) && !i.modifiers.command {
                         self.tool = t;

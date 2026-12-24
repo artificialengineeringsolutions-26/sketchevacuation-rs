@@ -40,6 +40,8 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
 - Plan import: DXF drawings (layers into rooms or obstructions) and IFC models from Revit (storeys, rooms, doors, final
   exits, stairs, walls as a background; room uses guessed from names). `crates/core/tests/ifc.rs` checks the IFC reader
   and the project it builds against the web app's.
+- People tool: place people one by one or in a block (how many, spacing, profile) inside a room; they are added to the
+  room's own count. `crates/core/tests/people.rs` checks the same clicks give the same people as the web app.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
 ## Logo

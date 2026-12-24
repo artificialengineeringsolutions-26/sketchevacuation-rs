@@ -6,6 +6,7 @@ pub mod ifc;
 pub mod highrise;
 pub mod loads;
 pub mod model;
+pub mod people;
 pub mod sfpe;
 pub mod usage;
 
