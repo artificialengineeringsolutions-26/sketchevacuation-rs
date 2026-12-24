@@ -14,6 +14,8 @@ pub struct Cam3 {
     pub explode: f32,
     pub walls: f32,
     pub furniture_shapes: bool,
+    /// people as 3D figures (else dots)
+    pub figures: bool,
 }
 impl Default for Cam3 {
     fn default() -> Self {
@@ -25,9 +27,13 @@ impl Default for Cam3 {
             explode: 0.0,
             walls: 1.2,
             furniture_shapes: true,
+            figures: true,
         }
     }
 }
+
+/// The most figures drawn at once; people beyond this are dots.
+pub const FIGURE_MAX: usize = 1500;
 
 struct Face {
     pts: Vec<Pos2>,
@@ -241,6 +247,12 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
     }
     if let Some(rs) = &app.agents {
         let w = (0.4 * k).clamp(1.5, 8.0);
+        // figures where a person is big enough on screen to read (13 px, as the web app), and not more than
+        // FIGURE_MAX of them; everyone else is a dot
+        let figs = c3.figures && 1.72 * k >= 13.0;
+        let kinds: Vec<String> = m.profiles.iter().map(crate::figures::kind_of).collect();
+        let n_people = rs.sim.n;
+        let mut drawn = 0usize;
         for d in rs.dots() {
             if d.floor >= m.floors.len() {
                 continue;
@@ -250,6 +262,26 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 z += rake_at(&m.floors[d.floor].id, d.x as f64, d.y as f64, 0.0);
             }
             let col = crate::run::dot_colour(d.frac);
+            if figs {
+                // keep each person's heading and stride going even when they are drawn as a dot
+                let (psi, ph, amp) = app.fig.update(n_people, d.ix, d.x, d.y);
+                let on_screen = r.expand(40.0).contains(proj(d.x as f64, d.y as f64, z).0);
+                if drawn < FIGURE_MAX && on_screen {
+                    drawn += 1;
+                    let pi = rs.sim.prof.get(d.ix).copied().unwrap_or(0).max(0) as usize;
+                    let kind = kinds.get(pi).map(|s| s.as_str()).unwrap_or("adult");
+                    let prims = crate::figures::build(kind, col, ph, amp);
+                    for piece in crate::figures::place(&prims, (d.x as f64, d.y as f64, z), psi) {
+                        match piece {
+                            crate::figures::Piece::Face(q, c) => push(&q, c, Stroke::NONE, None),
+                            crate::figures::Piece::Line(q, wd, c) => {
+                                push(&q, c, Stroke::new((wd * k).max(1.0), c), None)
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
             push(
                 &[
                     (d.x as f64, d.y as f64, z + 0.15),

@@ -252,6 +252,8 @@ pub struct App {
     pub widths_kind: usize,
     /// Stadium sketch view and generator window
     pub stadium: crate::stadium::StadiumUi,
+    /// heading and stride of each person for the 3D figures
+    pub fig: crate::figures::Motion,
 }
 
 impl App {
@@ -375,6 +377,7 @@ impl App {
             repeats: Default::default(),
             widths_kind: 0,
             stadium: Default::default(),
+            fig: Default::default(),
         }
     }
     fn fid(&self) -> String {
@@ -2084,6 +2087,11 @@ impl eframe::App for App {
                                         &mut self.cam3.furniture_shapes,
                                         "Furniture as 3D shapes",
                                     );
+                                    ui.separator();
+                                    ui.label("People");
+                                    ui.selectable_value(&mut self.cam3.figures, true, "Figures")
+                                        .on_hover_text("People as figures by their profile's 3D figure (walkers, wheelchair users, beds). Zoom in: people too small to read, and any beyond 1,500, are dots. Visual only.");
+                                    ui.selectable_value(&mut self.cam3.figures, false, "Dots");
                                 })
                             });
                     }
