@@ -2,9 +2,11 @@
 //! occupant loads and the SFPE relations the engines use.
 pub mod dxf;
 pub mod geom;
+pub mod ifc;
 pub mod highrise;
 pub mod loads;
 pub mod model;
 pub mod sfpe;
+pub mod usage;
 
 pub use model::{Floor, Link, Model, Obstacle, Opening, Params, Profile, Pt, Room};

@@ -234,6 +234,8 @@ pub struct App {
     pub place_gen: (String, f64, f64, String),
     pub place_prio: i32,
     pub verify: crate::verify::Verify,
+    /// What the last IFC import found: (title line, counts, notes).
+    pub ifc_note: Option<crate::setup::IfcNote>,
     pub widths_kind: usize,
 }
 
@@ -257,6 +259,20 @@ impl App {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
             let msg = crate::setup::import_dxf(&mut app, &text, &n);
+            app.say(&cc.egui_ctx, msg);
+        }
+        // an IFC model named on the command line replaces the sample building
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(p) = std::env::args()
+            .nth(1)
+            .filter(|a| a.to_lowercase().ends_with(".ifc"))
+        {
+            let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
+            let n = std::path::Path::new(&p)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let msg = crate::setup::import_ifc(&mut app, &text, &n);
             app.say(&cc.egui_ctx, msg);
         }
         // a project named on the command line (or opened with the program from Explorer)
@@ -320,6 +336,7 @@ impl App {
             place_gen: (String::new(), 0.6, 1.0, "A".into()),
             place_prio: 0,
             verify: Default::default(),
+            ifc_note: None,
             cursor: [0.0, 0.0],
             labels: true,
             furn: 0,
@@ -684,6 +701,16 @@ impl App {
                 }
                 if ui.button("Save…").clicked() {
                     self.save(ctx);
+                    ui.close_menu();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Import an IFC model (Revit)…").on_hover_text("Replace the building with the storeys, rooms, doors and stairs of an IFC file. In Revit: File > Export > IFC, with rooms included.").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("IFC model", &["ifc"]).pick_file() {
+                        let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
+                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        let msg = crate::setup::import_ifc(self, &text, &name);
+                        self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
+                    }
                     ui.close_menu();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1501,6 +1528,7 @@ pub fn brand_mark(ui: &mut egui::Ui, size: f32) {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::verify::window(self, ctx);
+        crate::setup::ifc_window(self, ctx);
         // keyboard
         let typing = ctx.wants_keyboard_input();
         if !typing {
@@ -1535,6 +1563,31 @@ impl eframe::App for App {
         }
         // a project dropped on the window
         let mut dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        // an IFC model dropped on the window
+        if let Some(k) = dropped.iter().position(|f| {
+            let n = match (&f.path, f.name.is_empty()) {
+                (Some(p), true) => p.to_string_lossy().to_string(),
+                _ => f.name.clone(),
+            };
+            n.to_lowercase().ends_with(".ifc")
+        }) {
+            let f = dropped.remove(k);
+            let text = match (&f.bytes, &f.path) {
+                (Some(b), _) => String::from_utf8_lossy(b).to_string(),
+                (None, Some(p)) => {
+                    String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).to_string()
+                }
+                _ => String::new(),
+            };
+            let name = f
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(f.name.clone());
+            let msg = crate::setup::import_ifc(self, &text, &name);
+            self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
+        }
         // a DXF drawing dropped on the window
         if let Some(k) = dropped.iter().position(|f| {
             let n = if f.name.is_empty() {
