@@ -222,6 +222,29 @@ struct LinkDoor {
     last: f64,
 }
 
+impl LinkM {
+    /// For the exit-width report: people carried, first and last time through either end, the SFPE k of the
+    /// slope and whether it is a ramp. None for a moving stair or walkway, or one nobody used.
+    pub fn use_for_need(&self) -> Option<(u32, f64, f64, f64, bool)> {
+        if self.speed_const > 0.0 {
+            return None;
+        }
+        let n = self.count_down + self.count_up;
+        if n == 0 {
+            return None;
+        }
+        let f = |v: f64| if v < 0.0 { 1e9 } else { v };
+        let first = f(self.top.first).min(f(self.bottom.first)).max(0.0);
+        Some((
+            n,
+            first,
+            self.top.last.max(self.bottom.last),
+            self.k,
+            self.kind == "ramp",
+        ))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LinkM {
     pub name: String,

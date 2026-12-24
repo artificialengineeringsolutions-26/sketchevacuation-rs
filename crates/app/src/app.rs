@@ -178,6 +178,7 @@ pub enum Tool {
     Obstruction,
     Furniture,
     Wall,
+    People,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sel {
@@ -186,6 +187,8 @@ pub enum Sel {
     Exit(usize),
     Link(usize),
     Obstacle(usize),
+    /// a person placed one by one (index into the project's `people`)
+    Person(usize),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum View {
@@ -218,6 +221,14 @@ pub struct App {
     pub furn_rot: bool,
     pub wall_t: f64,
     pub stair_w: f64,
+    /// People tool: how many per click, spacing (m) and profile id
+    /// exit-width report: target value, in minutes (else seconds), widest exit left out
+    pub need_v: f64,
+    pub need_min: bool,
+    pub need_discount: bool,
+    pub ppl_n: usize,
+    pub ppl_gap: f64,
+    pub ppl_prof: String,
     pub undo: Vec<Model>,
     pub redo: Vec<Model>,
     pub result: Option<hydraulic::Result>,
@@ -234,6 +245,8 @@ pub struct App {
     pub place_gen: (String, f64, f64, String),
     pub place_prio: i32,
     pub verify: crate::verify::Verify,
+    /// What the last IFC import found: (title line, counts, notes).
+    pub ifc_note: Option<crate::setup::IfcNote>,
     pub widths_kind: usize,
 }
 
@@ -257,6 +270,20 @@ impl App {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
             let msg = crate::setup::import_dxf(&mut app, &text, &n);
+            app.say(&cc.egui_ctx, msg);
+        }
+        // an IFC model named on the command line replaces the sample building
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(p) = std::env::args()
+            .nth(1)
+            .filter(|a| a.to_lowercase().ends_with(".ifc"))
+        {
+            let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
+            let n = std::path::Path::new(&p)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let msg = crate::setup::import_ifc(&mut app, &text, &n);
             app.say(&cc.egui_ctx, msg);
         }
         // a project named on the command line (or opened with the program from Explorer)
@@ -320,12 +347,19 @@ impl App {
             place_gen: (String::new(), 0.6, 1.0, "A".into()),
             place_prio: 0,
             verify: Default::default(),
+            ifc_note: None,
             cursor: [0.0, 0.0],
             labels: true,
             furn: 0,
             furn_rot: false,
             wall_t: 0.2,
             stair_w: 1.2,
+            need_v: 2.5,
+            need_min: true,
+            need_discount: false,
+            ppl_n: 1,
+            ppl_gap: 0.7,
+            ppl_prof: String::new(),
             undo: vec![],
             redo: vec![],
             result: None,
@@ -528,6 +562,13 @@ impl App {
                 mv(&mut m.links[i].a);
                 mv(&mut m.links[i].b)
             }
+            Sel::Person(i) => {
+                if let Some(p) = m.extra.get_mut("people").and_then(|v| v.get_mut(i)) {
+                    let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+                    p["x"] = serde_json::json!(r3(p["x"].as_f64().unwrap_or(0.0) + dx));
+                    p["y"] = serde_json::json!(r3(p["y"].as_f64().unwrap_or(0.0) + dy));
+                }
+            }
         }
     }
     fn delete_sel(&mut self) {
@@ -540,6 +581,13 @@ impl App {
             Sel::Exit(i) => drop(m.exits.remove(i)),
             Sel::Link(i) => drop(m.links.remove(i)),
             Sel::Obstacle(i) => drop(m.obstacles.remove(i)),
+            Sel::Person(i) => {
+                if let Some(a) = m.extra.get_mut("people").and_then(|v| v.as_array_mut()) {
+                    if i < a.len() {
+                        a.remove(i);
+                    }
+                }
+            }
         }
         self.sel = None;
     }
@@ -684,6 +732,16 @@ impl App {
                 }
                 if ui.button("Save…").clicked() {
                     self.save(ctx);
+                    ui.close_menu();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Import an IFC model (Revit)…").on_hover_text("Replace the building with the storeys, rooms, doors and stairs of an IFC file. In Revit: File > Export > IFC, with rooms included.").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("IFC model", &["ifc"]).pick_file() {
+                        let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
+                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        let msg = crate::setup::import_ifc(self, &text, &name);
+                        self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
+                    }
                     ui.close_menu();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -862,6 +920,7 @@ impl App {
                     (Tool::Obstruction, "Obstruction", "B"),
                     (Tool::Furniture, "Furniture", "F"),
                     (Tool::Wall, "Wall", "W"),
+                    (Tool::People, "People", "P"),
                 ] {
                     if ui
                         .selectable_label(self.tool == t, n)
@@ -920,6 +979,20 @@ impl App {
                 Tool::Room | Tool::Obstruction => {
                     ui.label(RichText::new("Click the corners; click the first corner, press Enter or right-click to finish.").weak());
                 }
+                Tool::People if self.view == View::Plan => {
+                    if !self.model.profiles.iter().any(|q| q.id == self.ppl_prof) {
+                        self.ppl_prof = self.model.profiles.first().map(|q| q.id.clone()).unwrap_or_default();
+                    }
+                    let cur = self.model.profiles.iter().find(|q| q.id == self.ppl_prof).map(|q| q.name.clone()).unwrap_or_default();
+                    egui::ComboBox::from_id_salt("ppl_prof").selected_text(cur).show_ui(ui, |ui| {
+                        for q in &self.model.profiles {
+                            ui.selectable_value(&mut self.ppl_prof, q.id.clone(), &q.name);
+                        }
+                    });
+                    ui.add(egui::DragValue::new(&mut self.ppl_n).range(1..=2000).prefix("How many "));
+                    ui.add(egui::DragValue::new(&mut self.ppl_gap).range(0.4..=5.0).speed(0.05).prefix("Spacing ").suffix(" m"));
+                    ui.label(RichText::new("Click inside a room. They are added to the room's own count.").weak());
+                }
                 Tool::Door | Tool::Exit => {
                     ui.label(RichText::new("Click both ends of the opening on a room edge.").weak());
                 }
@@ -935,7 +1008,10 @@ impl App {
             ui.heading("Properties");
             ui.label("Nothing selected. Pick something on the plan.");
             ui.separator();
-            let total: u32 = self.model.rooms.iter().map(loads::room_load).sum();
+            let placed = es_core::people::list(&self.model).len();
+            let (_, lost) = es_core::people::counts(&self.model);
+            let total: u32 =
+                self.model.rooms.iter().map(loads::room_load).sum::<u32>() + (placed - lost) as u32;
             ui.label(format!(
                 "{} floors · {} rooms · {} people",
                 self.model.floors.len(),
@@ -949,6 +1025,19 @@ impl App {
                 self.model.links.len(),
                 self.model.obstacles.len()
             ));
+            if placed > 0 {
+                ui.separator();
+                ui.label(format!("{placed} people placed one by one (People tool), on top of the rooms' own counts."));
+                if lost > 0 {
+                    ui.colored_label(Color32::from_rgb(180, 60, 30), format!("{lost} of them stand outside every room and are left out of a run. Move them into a room."));
+                }
+                if ui.button("Remove all placed people").clicked() {
+                    self.push_undo();
+                    self.model
+                        .extra
+                        .insert("people".into(), serde_json::json!([]));
+                }
+            }
             return;
         };
         let mut changed = false;
@@ -1135,6 +1224,53 @@ impl App {
                 }
                 ui.label("People walk around it; the height and kind are for the 3D view.");
             }
+            Sel::Person(i) => {
+                ui.heading("Placed person");
+                let profs: Vec<(String, String)> = self
+                    .model
+                    .profiles
+                    .iter()
+                    .map(|q| (q.id.clone(), q.name.clone()))
+                    .collect();
+                let here = es_core::people::list(&self.model).get(i).cloned();
+                if let (Some((fl, x, y, cur)), Some(p)) = (
+                    here,
+                    self.model
+                        .extra
+                        .get_mut("people")
+                        .and_then(|v| v.get_mut(i)),
+                ) {
+                    let mut pick = cur.clone();
+                    egui::ComboBox::from_label("Profile")
+                        .selected_text(
+                            profs
+                                .iter()
+                                .find(|q| q.0 == cur)
+                                .map(|q| q.1.clone())
+                                .unwrap_or_default(),
+                        )
+                        .show_ui(ui, |ui| {
+                            for q in &profs {
+                                ui.selectable_value(&mut pick, q.0.clone(), &q.1);
+                            }
+                        });
+                    if pick != cur {
+                        p["profile"] = serde_json::json!(pick);
+                        changed = true;
+                    }
+                    ui.label(format!("x {x:.2} m · y {y:.2} m"));
+                    match es_core::people::room_at(&self.model, &fl, x, y) {
+                        Some(ri) => ui.label(format!(
+                            "In {}. Counted on top of the room's own load.",
+                            self.model.rooms[ri].name
+                        )),
+                        None => ui.colored_label(
+                            Color32::from_rgb(180, 60, 30),
+                            "Outside every room: left out of a run. Move them into a room.",
+                        ),
+                    };
+                }
+            }
         }
         ui.separator();
         if ui.button("Delete").clicked() {
@@ -1146,6 +1282,166 @@ impl App {
             self.redo.clear();
             self.result = None;
             self.agents = None;
+        }
+    }
+
+    /// Minimum exit width for a target time (SFPE hand calculation), under the widths table.
+    fn exit_need(&mut self, ui: &mut egui::Ui) {
+        use es_engines::exit_need as en;
+        ui.separator();
+        ui.heading("Minimum exit width for a target time");
+        ui.horizontal(|ui| {
+            ui.label("Everyone out within");
+            ui.add(
+                egui::DragValue::new(&mut self.need_v)
+                    .range(0.1..=100000.0)
+                    .speed(0.1),
+            );
+            egui::ComboBox::from_id_salt("need_unit")
+                .selected_text(if self.need_min { "minutes" } else { "seconds" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.need_min, true, "minutes");
+                    ui.selectable_value(&mut self.need_min, false, "seconds");
+                });
+            for v in [2.5, 8.0] {
+                if ui.button(format!("{v} min")).clicked() {
+                    self.need_v = v;
+                    self.need_min = true;
+                }
+            }
+        });
+        ui.checkbox(
+            &mut self.need_discount,
+            "Assume the widest exit is blocked (discount it)",
+        );
+        let t = self.need_v * if self.need_min { 60.0 } else { 1.0 };
+        let sim = self.agents.as_ref().map(|a| &a.sim);
+        let r = en::exit_need(&self.model, sim, t, self.need_discount);
+        let f2 = |x: f64| {
+            if x.is_infinite() {
+                "not possible".to_string()
+            } else {
+                format!("{x:.2} m")
+            }
+        };
+        egui::Grid::new("need_kv").num_columns(2).show(ui, |ui| {
+            for (a, b) in [
+                (
+                    "People",
+                    format!(
+                        "{} ({})",
+                        r.n,
+                        if r.has_run {
+                            "last run"
+                        } else {
+                            "occupant load"
+                        }
+                    ),
+                ),
+                ("Target", format!("{:.1} min ({:.0} s)", r.t / 60.0, r.t)),
+                ("Total effective exit width needed", f2(r.need_eff)),
+                (
+                    "Total effective exit width provided",
+                    format!(
+                        "{} over {} exit{}{}",
+                        f2(r.provided),
+                        r.exits,
+                        if r.exits > 1 { "s" } else { "" },
+                        if r.discount { " (widest left out)" } else { "" }
+                    ),
+                ),
+                (
+                    "As clear width, shared over those exits",
+                    if r.exits > 0 {
+                        format!("{} each", f2(r.need_eff / r.exits as f64 + 2.0 * r.bl))
+                    } else {
+                        "no exits".into()
+                    },
+                ),
+            ] {
+                ui.label(a);
+                ui.strong(b);
+                ui.end_row();
+            }
+        });
+        let bad = Color32::from_rgb(198, 40, 40);
+        if r.provided + 1e-9 >= r.need_eff {
+            ui.colored_label(
+                Color32::from_rgb(20, 120, 60),
+                "The exits are wide enough in total for this target.",
+            );
+        } else {
+            ui.colored_label(bad, format!("The exits are too narrow in total for this target: {:.2} m more effective width is needed.", r.need_eff - r.provided));
+        }
+        if r.has_run {
+            egui::Grid::new("need_rows")
+                .num_columns(7)
+                .striped(true)
+                .show(ui, |ui| {
+                    for h in [
+                        "",
+                        "Name",
+                        "Width now",
+                        "People",
+                        "Last through",
+                        "Minimum width",
+                        "",
+                    ] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for q in &r.rows {
+                        let used = q.n.unwrap_or(0) > 0;
+                        ui.label(q.kind);
+                        ui.label(&q.name);
+                        ui.label(format!("{:.2} m", q.w));
+                        ui.label(q.n.map(|n| n.to_string()).unwrap_or_default());
+                        ui.label(if used {
+                            format!("{:.0} s", q.last.unwrap_or(0.0))
+                        } else {
+                            "-".into()
+                        });
+                        ui.label(if used {
+                            q.need.map(f2).unwrap_or_default()
+                        } else {
+                            "-".into()
+                        });
+                        let v = en::verdict(q, r.t);
+                        if v == "OK" || v.is_empty() {
+                            ui.label(v);
+                        } else {
+                            // short on screen so the table fits the panel; the CSV carries the full wording
+                            ui.colored_label(
+                                bad,
+                                if v == "Too narrow" { v } else { "Late in run" },
+                            )
+                            .on_hover_text(v);
+                        }
+                        ui.end_row();
+                    }
+                });
+            let t_run = sim.map(|s| s.summary().time).unwrap_or(0.0);
+            if t_run > r.t {
+                ui.colored_label(bad, format!("The last run took {:.1} min, longer than the target. Width alone does not fix that where a row says \"late in the run\": people reach that opening late (walking distance, pre-movement time, or a queue upstream such as a stair or an inner door).", t_run / 60.0));
+            }
+            ui.label(RichText::new("Each row uses the people who went that way in the last run and the time left after the first of them arrived. Stairs use the SFPE flow for their riser and going.").weak());
+        } else {
+            ui.label(RichText::new("Run the SFPE agents or Steering agents engine to add a row for each exit and stair, using the people who actually go that way.").weak());
+        }
+        ui.label(RichText::new(format!("Method: SFPE hand calculation. Effective width = people ÷ (flow × time), flow {:.2} people/s per metre (run settings); clear width = effective width + {:.2} m each side. It covers flow through the openings only: add pre-movement time and walking time when you compare with the time available, and check the minimum widths your building code sets.", r.flow, r.bl)).weak());
+        #[cfg(not(target_arch = "wasm32"))]
+        if ui.button("Save this table as CSV").clicked() {
+            if let Some(p) = rfd::FileDialog::new()
+                .set_file_name("sketchevacuation-exit-widths.csv")
+                .add_filter("CSV", &["csv"])
+                .save_file()
+            {
+                let _ = std::fs::write(p, en::csv(&r));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if ui.button("Save this table as CSV").clicked() {
+            web_download("sketchevacuation-exit-widths.csv", &en::csv(&r));
         }
     }
 
@@ -1501,6 +1797,7 @@ pub fn brand_mark(ui: &mut egui::Ui, size: f32) {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::verify::window(self, ctx);
+        crate::setup::ifc_window(self, ctx);
         // keyboard
         let typing = ctx.wants_keyboard_input();
         if !typing {
@@ -1514,6 +1811,7 @@ impl eframe::App for App {
                     (egui::Key::B, Tool::Obstruction),
                     (egui::Key::F, Tool::Furniture),
                     (egui::Key::W, Tool::Wall),
+                    (egui::Key::P, Tool::People),
                 ] {
                     if i.key_pressed(k) && !i.modifiers.command {
                         self.tool = t;
@@ -1535,6 +1833,31 @@ impl eframe::App for App {
         }
         // a project dropped on the window
         let mut dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        // an IFC model dropped on the window
+        if let Some(k) = dropped.iter().position(|f| {
+            let n = match (&f.path, f.name.is_empty()) {
+                (Some(p), true) => p.to_string_lossy().to_string(),
+                _ => f.name.clone(),
+            };
+            n.to_lowercase().ends_with(".ifc")
+        }) {
+            let f = dropped.remove(k);
+            let text = match (&f.bytes, &f.path) {
+                (Some(b), _) => String::from_utf8_lossy(b).to_string(),
+                (None, Some(p)) => {
+                    String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).to_string()
+                }
+                _ => String::new(),
+            };
+            let name = f
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(f.name.clone());
+            let msg = crate::setup::import_ifc(self, &text, &name);
+            self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
+        }
         // a DXF drawing dropped on the window
         if let Some(k) = dropped.iter().position(|f| {
             let n = if f.name.is_empty() {
@@ -1653,7 +1976,10 @@ impl eframe::App for App {
                 match self.side {
                     Side::Props => self.properties(ui),
                     Side::Setup => crate::setup::ui(self, ui),
-                    Side::Widths => self.widths(ui),
+                    Side::Widths => {
+                        self.widths(ui);
+                        self.exit_need(ui);
+                    }
                     Side::Results => self.results(ui),
                 }
             });

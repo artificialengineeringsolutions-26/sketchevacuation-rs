@@ -184,6 +184,17 @@ fn snap(app: &App, r: Rect, s: Pos2, shift: bool) -> Pt {
 pub fn hit(app: &App, w: Pt) -> Option<Sel> {
     let fid = &app.model.floors[app.floor].id;
     let tol = 8.0 / app.cam.k as f64;
+    // placed people first: they sit on top of everything
+    let mut near: Option<(usize, f64)> = None;
+    for (i, p) in es_core::people::list(&app.model).iter().enumerate() {
+        let d = (p.1 - w[0]).hypot(p.2 - w[1]);
+        if &p.0 == fid && d < tol.max(0.23) && near.is_none_or(|b| d < b.1) {
+            near = Some((i, d));
+        }
+    }
+    if let Some((i, _)) = near {
+        return Some(Sel::Person(i));
+    }
     let m = &app.model;
     for (i, e) in m.exits.iter().enumerate() {
         if &e.floor == fid && seg_dist(w, e.a, e.b) < tol {
@@ -435,6 +446,45 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
     }
+    // people placed one by one, in their profile's colour (not while a run is shown)
+    if app.agents.is_none() {
+        let rad = (0.23 * app.cam.k).clamp(3.0, 10.0);
+        let cur = app.model.floors[app.floor].id.clone();
+        for (i, p) in es_core::people::list(&app.model)
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.0 == cur)
+        {
+            let col = app
+                .model
+                .profiles
+                .iter()
+                .find(|q| q.id == p.3)
+                .or(app.model.profiles.first())
+                .and_then(|q| q.extra.get("color"))
+                .and_then(|v| v.as_str())
+                .and_then(|h| Color32::from_hex(h).ok())
+                .unwrap_or(SEL);
+            let c = app.cam.w2s(r, [p.1, p.2]);
+            let on = app.sel == Some(Sel::Person(i));
+            painter.circle(
+                c,
+                rad,
+                col,
+                Stroke::new(
+                    if on { 2.6_f32 } else { 1.2_f32 },
+                    if on {
+                        SEL
+                    } else {
+                        Color32::from_rgb(40, 40, 40)
+                    },
+                ),
+            );
+            if on {
+                painter.circle_stroke(c, rad + 4.0, Stroke::new(2.0_f32, SEL.gamma_multiply(0.45)));
+            }
+        }
+    }
     match app.tool {
         Tool::Select => {
             if resp.drag_started_by(egui::PointerButton::Primary) {
@@ -493,6 +543,29 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                             app.finish_two(a, p);
                         }
                     }
+                }
+            }
+        }
+        Tool::People => {
+            if clicked {
+                if let Some(p) = pointer {
+                    let before = app.model.clone();
+                    let fid = app.model.floors[app.floor].id.clone();
+                    let (n, gap, prof) = (app.ppl_n, app.ppl_gap, app.ppl_prof.clone());
+                    let msg = match es_core::people::place(&mut app.model, &fid, p, n, gap, &prof) {
+                        Ok((k, room)) => {
+                            app.undo.push(before);
+                            app.redo.clear();
+                            app.result = None;
+                            if k < n {
+                                format!("Placed {k} of {n} (no more room there) in {room}.")
+                            } else {
+                                format!("Placed {k} in {room}.")
+                            }
+                        }
+                        Err(e) => e,
+                    };
+                    app.toast = Some((msg, ui.input(|i| i.time) + 4.0));
                 }
             }
         }
