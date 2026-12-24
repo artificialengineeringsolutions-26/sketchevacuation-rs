@@ -222,6 +222,10 @@ pub struct App {
     pub wall_t: f64,
     pub stair_w: f64,
     /// People tool: how many per click, spacing (m) and profile id
+    /// exit-width report: target value, in minutes (else seconds), widest exit left out
+    pub need_v: f64,
+    pub need_min: bool,
+    pub need_discount: bool,
     pub ppl_n: usize,
     pub ppl_gap: f64,
     pub ppl_prof: String,
@@ -350,6 +354,9 @@ impl App {
             furn_rot: false,
             wall_t: 0.2,
             stair_w: 1.2,
+            need_v: 2.5,
+            need_min: true,
+            need_discount: false,
             ppl_n: 1,
             ppl_gap: 0.7,
             ppl_prof: String::new(),
@@ -1278,6 +1285,166 @@ impl App {
         }
     }
 
+    /// Minimum exit width for a target time (SFPE hand calculation), under the widths table.
+    fn exit_need(&mut self, ui: &mut egui::Ui) {
+        use es_engines::exit_need as en;
+        ui.separator();
+        ui.heading("Minimum exit width for a target time");
+        ui.horizontal(|ui| {
+            ui.label("Everyone out within");
+            ui.add(
+                egui::DragValue::new(&mut self.need_v)
+                    .range(0.1..=100000.0)
+                    .speed(0.1),
+            );
+            egui::ComboBox::from_id_salt("need_unit")
+                .selected_text(if self.need_min { "minutes" } else { "seconds" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.need_min, true, "minutes");
+                    ui.selectable_value(&mut self.need_min, false, "seconds");
+                });
+            for v in [2.5, 8.0] {
+                if ui.button(format!("{v} min")).clicked() {
+                    self.need_v = v;
+                    self.need_min = true;
+                }
+            }
+        });
+        ui.checkbox(
+            &mut self.need_discount,
+            "Assume the widest exit is blocked (discount it)",
+        );
+        let t = self.need_v * if self.need_min { 60.0 } else { 1.0 };
+        let sim = self.agents.as_ref().map(|a| &a.sim);
+        let r = en::exit_need(&self.model, sim, t, self.need_discount);
+        let f2 = |x: f64| {
+            if x.is_infinite() {
+                "not possible".to_string()
+            } else {
+                format!("{x:.2} m")
+            }
+        };
+        egui::Grid::new("need_kv").num_columns(2).show(ui, |ui| {
+            for (a, b) in [
+                (
+                    "People",
+                    format!(
+                        "{} ({})",
+                        r.n,
+                        if r.has_run {
+                            "last run"
+                        } else {
+                            "occupant load"
+                        }
+                    ),
+                ),
+                ("Target", format!("{:.1} min ({:.0} s)", r.t / 60.0, r.t)),
+                ("Total effective exit width needed", f2(r.need_eff)),
+                (
+                    "Total effective exit width provided",
+                    format!(
+                        "{} over {} exit{}{}",
+                        f2(r.provided),
+                        r.exits,
+                        if r.exits > 1 { "s" } else { "" },
+                        if r.discount { " (widest left out)" } else { "" }
+                    ),
+                ),
+                (
+                    "As clear width, shared over those exits",
+                    if r.exits > 0 {
+                        format!("{} each", f2(r.need_eff / r.exits as f64 + 2.0 * r.bl))
+                    } else {
+                        "no exits".into()
+                    },
+                ),
+            ] {
+                ui.label(a);
+                ui.strong(b);
+                ui.end_row();
+            }
+        });
+        let bad = Color32::from_rgb(198, 40, 40);
+        if r.provided + 1e-9 >= r.need_eff {
+            ui.colored_label(
+                Color32::from_rgb(20, 120, 60),
+                "The exits are wide enough in total for this target.",
+            );
+        } else {
+            ui.colored_label(bad, format!("The exits are too narrow in total for this target: {:.2} m more effective width is needed.", r.need_eff - r.provided));
+        }
+        if r.has_run {
+            egui::Grid::new("need_rows")
+                .num_columns(7)
+                .striped(true)
+                .show(ui, |ui| {
+                    for h in [
+                        "",
+                        "Name",
+                        "Width now",
+                        "People",
+                        "Last through",
+                        "Minimum width",
+                        "",
+                    ] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for q in &r.rows {
+                        let used = q.n.unwrap_or(0) > 0;
+                        ui.label(q.kind);
+                        ui.label(&q.name);
+                        ui.label(format!("{:.2} m", q.w));
+                        ui.label(q.n.map(|n| n.to_string()).unwrap_or_default());
+                        ui.label(if used {
+                            format!("{:.0} s", q.last.unwrap_or(0.0))
+                        } else {
+                            "-".into()
+                        });
+                        ui.label(if used {
+                            q.need.map(f2).unwrap_or_default()
+                        } else {
+                            "-".into()
+                        });
+                        let v = en::verdict(q, r.t);
+                        if v == "OK" || v.is_empty() {
+                            ui.label(v);
+                        } else {
+                            // short on screen so the table fits the panel; the CSV carries the full wording
+                            ui.colored_label(
+                                bad,
+                                if v == "Too narrow" { v } else { "Late in run" },
+                            )
+                            .on_hover_text(v);
+                        }
+                        ui.end_row();
+                    }
+                });
+            let t_run = sim.map(|s| s.summary().time).unwrap_or(0.0);
+            if t_run > r.t {
+                ui.colored_label(bad, format!("The last run took {:.1} min, longer than the target. Width alone does not fix that where a row says \"late in the run\": people reach that opening late (walking distance, pre-movement time, or a queue upstream such as a stair or an inner door).", t_run / 60.0));
+            }
+            ui.label(RichText::new("Each row uses the people who went that way in the last run and the time left after the first of them arrived. Stairs use the SFPE flow for their riser and going.").weak());
+        } else {
+            ui.label(RichText::new("Run the SFPE agents or Steering agents engine to add a row for each exit and stair, using the people who actually go that way.").weak());
+        }
+        ui.label(RichText::new(format!("Method: SFPE hand calculation. Effective width = people ÷ (flow × time), flow {:.2} people/s per metre (run settings); clear width = effective width + {:.2} m each side. It covers flow through the openings only: add pre-movement time and walking time when you compare with the time available, and check the minimum widths your building code sets.", r.flow, r.bl)).weak());
+        #[cfg(not(target_arch = "wasm32"))]
+        if ui.button("Save this table as CSV").clicked() {
+            if let Some(p) = rfd::FileDialog::new()
+                .set_file_name("sketchevacuation-exit-widths.csv")
+                .add_filter("CSV", &["csv"])
+                .save_file()
+            {
+                let _ = std::fs::write(p, en::csv(&r));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if ui.button("Save this table as CSV").clicked() {
+            web_download("sketchevacuation-exit-widths.csv", &en::csv(&r));
+        }
+    }
+
     fn widths(&mut self, ui: &mut egui::Ui) {
         ui.heading("Widths of exits and stairs");
         ui.label("Type a width to change it. Doors and exits keep their middle point; stairs keep their centre line.");
@@ -1809,7 +1976,10 @@ impl eframe::App for App {
                 match self.side {
                     Side::Props => self.properties(ui),
                     Side::Setup => crate::setup::ui(self, ui),
-                    Side::Widths => self.widths(ui),
+                    Side::Widths => {
+                        self.widths(ui);
+                        self.exit_need(ui);
+                    }
                     Side::Results => self.results(ui),
                 }
             });

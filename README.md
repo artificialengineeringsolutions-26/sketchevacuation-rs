@@ -42,6 +42,9 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
   and the project it builds against the web app's.
 - People tool: place people one by one or in a block (how many, spacing, profile) inside a room; they are added to the
   room's own count. `crates/core/tests/people.rs` checks the same clicks give the same people as the web app.
+- Exit-width report (Widths tab): the minimum exit width for everyone to be out within a target time, by the SFPE hand
+  calculation, before a run (totals) and after one (a row per exit and stair). `crates/engines/tests/exit_need.rs`
+  checks it against the web app's report.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
 ## Logo

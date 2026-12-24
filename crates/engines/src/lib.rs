@@ -6,6 +6,7 @@
 //! - agent engines (SFPE agents and steering), ported from the web app's engine.js, come next; until then the
 //!   web app runs them.
 pub mod agents;
+pub mod exit_need;
 pub mod hydraulic;
 pub mod network;
 
