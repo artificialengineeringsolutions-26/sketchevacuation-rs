@@ -3,7 +3,7 @@
 //! (one a second) play back with a time slider.
 use egui::{Color32, RichText};
 use es_core::Model;
-use es_engines::agents::{self, Sim};
+use es_engines::agents::Sim;
 
 pub struct RunState {
     pub sim: Sim,
@@ -47,7 +47,8 @@ impl RunState {
     pub fn start(model: &Model, mode: &'static str) -> Result<RunState, String> {
         let mut m = model.clone();
         m.params.mode = mode.into();
-        let sim = agents::start(&m)?;
+        // a stadium starts with everyone at a seat, where that can be done (see es_engines::seated)
+        let (sim, _seated) = es_engines::seated::start(&m)?;
         Ok(RunState {
             running: !sim.done,
             sim,
@@ -246,6 +247,13 @@ pub fn results(r: &RunState, ui: &mut egui::Ui) {
             .size(30.0)
             .monospace(),
     );
+    if let Some(c) = es_engines::seated::caution(s) {
+        ui.label(
+            RichText::new(c)
+                .strong()
+                .color(Color32::from_rgb(198, 40, 40)),
+        );
+    }
     let state = if r.running {
         "running"
     } else if s.stalled {
@@ -554,6 +562,7 @@ pub fn results(r: &RunState, ui: &mut egui::Ui) {
                     } else {
                         ("sketchevacuation-people.csv", cp)
                     };
+                    let text = es_engines::seated::export(s, text);
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("CSV", &["csv"])
