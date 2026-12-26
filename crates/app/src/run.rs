@@ -171,7 +171,7 @@ impl RunState {
                 Some(spd as f32 / 100.0)
             };
             out.push(Dot {
-                        ix: i,
+                ix: i,
                 x: px,
                 y: py,
                 floor: fl as usize,

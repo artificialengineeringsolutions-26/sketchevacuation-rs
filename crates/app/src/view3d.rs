@@ -135,7 +135,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             .filter(|rm| rm.floor == floor)
             .find(|rm| {
                 let b = geom::bounds(&rm.pts);
-                x >= b[0] - tol && x <= b[2] + tol && y >= b[1] - tol && y <= b[3] + tol
+                x >= b[0] - tol
+                    && x <= b[2] + tol
+                    && y >= b[1] - tol
+                    && y <= b[3] + tol
                     && (tol > 0.0 || geom::point_in_poly(x, y, &rm.pts))
             })
             .map(|rm| es_core::stadium::rake_z(rm, x, y) as f32)
@@ -232,7 +235,12 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
     }
     for e in &m.exits {
         let z = fz(fi(&e.floor))
-            + rake_at(&e.floor, (e.a[0] + e.b[0]) / 2.0, (e.a[1] + e.b[1]) / 2.0, 0.06);
+            + rake_at(
+                &e.floor,
+                (e.a[0] + e.b[0]) / 2.0,
+                (e.a[1] + e.b[1]) / 2.0,
+                0.06,
+            );
         push(
             &[
                 (e.a[0], e.a[1], z),

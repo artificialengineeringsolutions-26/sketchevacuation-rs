@@ -18,12 +18,24 @@ fn web() -> &'static Value {
 pub fn kinds() -> Vec<(String, String)> {
     web()["kinds"]
         .as_array()
-        .map(|a| a.iter().map(|k| (k[0].as_str().unwrap_or("").to_string(), k[1].as_str().unwrap_or("").to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .map(|k| {
+                    (
+                        k[0].as_str().unwrap_or("").to_string(),
+                        k[1].as_str().unwrap_or("").to_string(),
+                    )
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 /// Standing height of a kind, m (a bed is its drip stand).
 pub fn height(kind: &str) -> f32 {
-    web()["height"].get(kind).and_then(|v| v.as_f64()).unwrap_or(1.72) as f32
+    web()["height"]
+        .get(kind)
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.72) as f32
 }
 
 /// The figure a profile is drawn as: its own `figure` if that is a known kind, else guessed from its name
@@ -63,9 +75,18 @@ pub fn kind_of(p: &Profile) -> String {
 #[derive(Clone, Debug)]
 pub enum Prim {
     /// A block: centre and half sizes.
-    Block { c: [f32; 3], s: [f32; 3], col: Color32 },
+    Block {
+        c: [f32; 3],
+        s: [f32; 3],
+        col: Color32,
+    },
     /// A limb, pole or rail: a line of a given thickness.
-    Limb { a: [f32; 3], b: [f32; 3], w: f32, col: Color32 },
+    Limb {
+        a: [f32; 3],
+        b: [f32; 3],
+        w: f32,
+        col: Color32,
+    },
     /// A wheel standing in the x-z plane.
     Wheel { c: [f32; 3], r: f32, col: Color32 },
 }
@@ -78,7 +99,16 @@ const METAL: Color32 = Color32::from_rgb(0x8b, 0x97, 0xa6);
 const BED: Color32 = Color32::from_rgb(0xcf, 0xd8, 0xe3);
 
 /// A standing, walking person of height `h` at x offset `x0`: legs and arms swing with the walking phase.
-fn person(out: &mut Vec<Prim>, h: f32, x0: f32, top: Color32, legs: Color32, ph: f32, amp: f32, arms_forward: bool) {
+fn person(
+    out: &mut Vec<Prim>,
+    h: f32,
+    x0: f32,
+    top: Color32,
+    legs: Color32,
+    ph: f32,
+    amp: f32,
+    arms_forward: bool,
+) {
     let swing = 0.55 * amp * ph.sin();
     let leg = 0.5 * h;
     // the body drops a little at full stride so the feet stay on the floor
@@ -88,9 +118,18 @@ fn person(out: &mut Vec<Prim>, h: f32, x0: f32, top: Color32, legs: Color32, ph:
     let first = out.len();
     for (side, a) in [(1.0_f32, swing), (-1.0, -swing)] {
         let y = side * 0.085 * h;
-        out.push(Prim::Limb { a: [x0, y, hip], b: [x0 + a.sin() * leg, y, hip - a.cos() * leg], w: 0.085 * h, col: legs });
+        out.push(Prim::Limb {
+            a: [x0, y, hip],
+            b: [x0 + a.sin() * leg, y, hip - a.cos() * leg],
+            w: 0.085 * h,
+            col: legs,
+        });
     }
-    out.push(Prim::Block { c: [x0, 0.0, 0.66 * h], s: [0.065 * h, 0.115 * h, 0.16 * h], col: top });
+    out.push(Prim::Block {
+        c: [x0, 0.0, 0.66 * h],
+        s: [0.065 * h, 0.115 * h, 0.16 * h],
+        col: top,
+    });
     for (side, a) in [(1.0_f32, -swing), (-1.0, swing)] {
         let y = side * 0.15 * h;
         let sh = [x0, y, 0.80 * h];
@@ -99,9 +138,18 @@ fn person(out: &mut Vec<Prim>, h: f32, x0: f32, top: Color32, legs: Color32, ph:
         } else {
             [x0 + a.sin() * 0.36 * h, y, 0.80 * h - a.cos() * 0.36 * h]
         };
-        out.push(Prim::Limb { a: sh, b: hand, w: 0.055 * h, col: top });
+        out.push(Prim::Limb {
+            a: sh,
+            b: hand,
+            w: 0.055 * h,
+            col: top,
+        });
     }
-    out.push(Prim::Block { c: [x0, 0.0, 0.91 * h], s: [0.062 * h, 0.062 * h, 0.072 * h], col: SKIN });
+    out.push(Prim::Block {
+        c: [x0, 0.0, 0.91 * h],
+        s: [0.062 * h, 0.062 * h, 0.072 * h],
+        col: SKIN,
+    });
     // legs were placed from the lowered hip; lower the torso, arms and head with it
     for p in out[first + 2..].iter_mut() {
         match p {
@@ -115,10 +163,29 @@ fn person(out: &mut Vec<Prim>, h: f32, x0: f32, top: Color32, legs: Color32, ph:
 }
 /// A drip stand beside a person: pole, base and bag.
 fn drip_stand(out: &mut Vec<Prim>, x: f32, y: f32) {
-    out.push(Prim::Limb { a: [x, y, 0.0], b: [x, y, 1.9], w: 0.03, col: METAL });
-    out.push(Prim::Limb { a: [x - 0.2, y, 0.03], b: [x + 0.2, y, 0.03], w: 0.04, col: METAL });
-    out.push(Prim::Limb { a: [x, y - 0.2, 0.03], b: [x, y + 0.2, 0.03], w: 0.04, col: METAL });
-    out.push(Prim::Block { c: [x, y, 1.72], s: [0.05, 0.03, 0.1], col: WHITE });
+    out.push(Prim::Limb {
+        a: [x, y, 0.0],
+        b: [x, y, 1.9],
+        w: 0.03,
+        col: METAL,
+    });
+    out.push(Prim::Limb {
+        a: [x - 0.2, y, 0.03],
+        b: [x + 0.2, y, 0.03],
+        w: 0.04,
+        col: METAL,
+    });
+    out.push(Prim::Limb {
+        a: [x, y - 0.2, 0.03],
+        b: [x, y + 0.2, 0.03],
+        w: 0.04,
+        col: METAL,
+    });
+    out.push(Prim::Block {
+        c: [x, y, 1.72],
+        s: [0.05, 0.03, 0.1],
+        col: WHITE,
+    });
 }
 
 /// The parts of one figure. `body` colours its top (the run's colour for the person's state), `ph` is the walking
@@ -130,33 +197,119 @@ pub fn build(kind: &str, body: Color32, ph: f32, amp: f32) -> Vec<Prim> {
         "wheelchair" => {
             // rear wheels, castors, seat and back, a seated person with hands on the rims
             for side in [1.0_f32, -1.0] {
-                out.push(Prim::Wheel { c: [-0.08, side * 0.31, 0.3], r: 0.3, col: DARK });
-                out.push(Prim::Wheel { c: [0.36, side * 0.24, 0.08], r: 0.08, col: DARK });
-                out.push(Prim::Limb { a: [-0.2, side * 0.27, 0.5], b: [-0.2, side * 0.27, 0.92], w: 0.03, col: METAL });
-                out.push(Prim::Limb { a: [0.05, side * 0.11, 0.52], b: [0.4, side * 0.11, 0.5], w: 0.1, col: DARK });
-                out.push(Prim::Limb { a: [0.4, side * 0.11, 0.5], b: [0.42, side * 0.11, 0.14], w: 0.09, col: DARK });
+                out.push(Prim::Wheel {
+                    c: [-0.08, side * 0.31, 0.3],
+                    r: 0.3,
+                    col: DARK,
+                });
+                out.push(Prim::Wheel {
+                    c: [0.36, side * 0.24, 0.08],
+                    r: 0.08,
+                    col: DARK,
+                });
+                out.push(Prim::Limb {
+                    a: [-0.2, side * 0.27, 0.5],
+                    b: [-0.2, side * 0.27, 0.92],
+                    w: 0.03,
+                    col: METAL,
+                });
+                out.push(Prim::Limb {
+                    a: [0.05, side * 0.11, 0.52],
+                    b: [0.4, side * 0.11, 0.5],
+                    w: 0.1,
+                    col: DARK,
+                });
+                out.push(Prim::Limb {
+                    a: [0.4, side * 0.11, 0.5],
+                    b: [0.42, side * 0.11, 0.14],
+                    w: 0.09,
+                    col: DARK,
+                });
                 let reach = 0.1 * amp * ph.sin() * side;
-                out.push(Prim::Limb { a: [-0.08, side * 0.2, 1.0], b: [0.0 + reach, side * 0.3, 0.62], w: 0.07, col: body });
+                out.push(Prim::Limb {
+                    a: [-0.08, side * 0.2, 1.0],
+                    b: [0.0 + reach, side * 0.3, 0.62],
+                    w: 0.07,
+                    col: body,
+                });
             }
-            out.push(Prim::Block { c: [0.08, 0.0, 0.46], s: [0.22, 0.22, 0.03], col: METAL });
-            out.push(Prim::Block { c: [-0.2, 0.0, 0.72], s: [0.02, 0.22, 0.2], col: METAL });
-            out.push(Prim::Block { c: [-0.08, 0.0, 0.8], s: [0.1, 0.18, 0.27], col: body });
-            out.push(Prim::Block { c: [-0.06, 0.0, 1.2], s: [0.1, 0.1, 0.115], col: SKIN });
+            out.push(Prim::Block {
+                c: [0.08, 0.0, 0.46],
+                s: [0.22, 0.22, 0.03],
+                col: METAL,
+            });
+            out.push(Prim::Block {
+                c: [-0.2, 0.0, 0.72],
+                s: [0.02, 0.22, 0.2],
+                col: METAL,
+            });
+            out.push(Prim::Block {
+                c: [-0.08, 0.0, 0.8],
+                s: [0.1, 0.18, 0.27],
+                col: body,
+            });
+            out.push(Prim::Block {
+                c: [-0.06, 0.0, 1.2],
+                s: [0.1, 0.1, 0.115],
+                col: SKIN,
+            });
         }
         "patient" => {
             // a hospital bed with a patient, pushed from the head end by a porter; a drip stand on the bed
             for (x, y) in [(-0.85, 0.38), (-0.85, -0.38), (0.85, 0.38), (0.85, -0.38)] {
-                out.push(Prim::Wheel { c: [x, y, 0.07], r: 0.07, col: DARK });
-                out.push(Prim::Limb { a: [x, y, 0.1], b: [x, y, 0.5], w: 0.04, col: METAL });
+                out.push(Prim::Wheel {
+                    c: [x, y, 0.07],
+                    r: 0.07,
+                    col: DARK,
+                });
+                out.push(Prim::Limb {
+                    a: [x, y, 0.1],
+                    b: [x, y, 0.5],
+                    w: 0.04,
+                    col: METAL,
+                });
             }
-            out.push(Prim::Block { c: [0.0, 0.0, 0.52], s: [1.0, 0.45, 0.04], col: METAL });
-            out.push(Prim::Block { c: [0.0, 0.0, 0.63], s: [0.97, 0.42, 0.07], col: BED });
-            out.push(Prim::Block { c: [0.1, 0.0, 0.76], s: [0.6, 0.24, 0.07], col: body });
-            out.push(Prim::Block { c: [-0.68, 0.0, 0.8], s: [0.1, 0.09, 0.09], col: SKIN });
-            out.push(Prim::Block { c: [-1.0, 0.0, 0.8], s: [0.02, 0.45, 0.22], col: METAL });
-            out.push(Prim::Block { c: [1.0, 0.0, 0.72], s: [0.02, 0.45, 0.14], col: METAL });
-            out.push(Prim::Limb { a: [-0.9, 0.4, 0.56], b: [-0.9, 0.4, 1.95], w: 0.03, col: METAL });
-            out.push(Prim::Block { c: [-0.9, 0.4, 1.78], s: [0.05, 0.03, 0.1], col: WHITE });
+            out.push(Prim::Block {
+                c: [0.0, 0.0, 0.52],
+                s: [1.0, 0.45, 0.04],
+                col: METAL,
+            });
+            out.push(Prim::Block {
+                c: [0.0, 0.0, 0.63],
+                s: [0.97, 0.42, 0.07],
+                col: BED,
+            });
+            out.push(Prim::Block {
+                c: [0.1, 0.0, 0.76],
+                s: [0.6, 0.24, 0.07],
+                col: body,
+            });
+            out.push(Prim::Block {
+                c: [-0.68, 0.0, 0.8],
+                s: [0.1, 0.09, 0.09],
+                col: SKIN,
+            });
+            out.push(Prim::Block {
+                c: [-1.0, 0.0, 0.8],
+                s: [0.02, 0.45, 0.22],
+                col: METAL,
+            });
+            out.push(Prim::Block {
+                c: [1.0, 0.0, 0.72],
+                s: [0.02, 0.45, 0.14],
+                col: METAL,
+            });
+            out.push(Prim::Limb {
+                a: [-0.9, 0.4, 0.56],
+                b: [-0.9, 0.4, 1.95],
+                w: 0.03,
+                col: METAL,
+            });
+            out.push(Prim::Block {
+                c: [-0.9, 0.4, 1.78],
+                s: [0.05, 0.03, 0.1],
+                col: WHITE,
+            });
             person(&mut out, 1.72, -1.35, WHITE, DARK, ph, amp, true);
         }
         "patientwalk" => {
@@ -168,25 +321,62 @@ pub fn build(kind: &str, body: Color32, ph: f32, amp: f32) -> Vec<Prim> {
             person(&mut out, h, 0.0, body, DARK, ph, amp * 0.6, true);
             for side in [1.0_f32, -1.0] {
                 let y = side * 0.26;
-                out.push(Prim::Limb { a: [0.28, y, 0.0], b: [0.3, y, 0.86], w: 0.03, col: METAL });
-                out.push(Prim::Limb { a: [0.58, y, 0.0], b: [0.52, y, 0.86], w: 0.03, col: METAL });
-                out.push(Prim::Limb { a: [0.3, y, 0.86], b: [0.52, y, 0.86], w: 0.035, col: METAL });
+                out.push(Prim::Limb {
+                    a: [0.28, y, 0.0],
+                    b: [0.3, y, 0.86],
+                    w: 0.03,
+                    col: METAL,
+                });
+                out.push(Prim::Limb {
+                    a: [0.58, y, 0.0],
+                    b: [0.52, y, 0.86],
+                    w: 0.03,
+                    col: METAL,
+                });
+                out.push(Prim::Limb {
+                    a: [0.3, y, 0.86],
+                    b: [0.52, y, 0.86],
+                    w: 0.035,
+                    col: METAL,
+                });
             }
-            out.push(Prim::Limb { a: [0.52, -0.26, 0.6], b: [0.52, 0.26, 0.6], w: 0.03, col: METAL });
+            out.push(Prim::Limb {
+                a: [0.52, -0.26, 0.6],
+                b: [0.52, 0.26, 0.6],
+                w: 0.03,
+                col: METAL,
+            });
         }
         "older" => {
             person(&mut out, h, 0.0, body, DARK, ph, amp * 0.7, false);
-            out.push(Prim::Limb { a: [0.22, -0.28, 0.0], b: [0.12, -0.26, 0.86], w: 0.03, col: DARK });
+            out.push(Prim::Limb {
+                a: [0.22, -0.28, 0.0],
+                b: [0.12, -0.26, 0.86],
+                w: 0.03,
+                col: DARK,
+            });
         }
         "staff" => {
             person(&mut out, h, 0.0, body, DARK, ph, amp, false);
-            out.push(Prim::Block { c: [0.07 * h, 0.0, 0.7 * h], s: [0.004, 0.05, 0.07], col: WHITE });
+            out.push(Prim::Block {
+                c: [0.07 * h, 0.0, 0.7 * h],
+                s: [0.004, 0.05, 0.07],
+                col: WHITE,
+            });
         }
         "maintenance" => {
             person(&mut out, h, 0.0, body, DARK, ph, amp, false);
             // high-visibility band and a hard hat
-            out.push(Prim::Block { c: [0.0, 0.0, 0.68 * h], s: [0.07 * h, 0.12 * h, 0.03 * h], col: HIVIS });
-            out.push(Prim::Block { c: [0.0, 0.0, 0.985 * h], s: [0.075 * h, 0.075 * h, 0.022 * h], col: HIVIS });
+            out.push(Prim::Block {
+                c: [0.0, 0.0, 0.68 * h],
+                s: [0.07 * h, 0.12 * h, 0.03 * h],
+                col: HIVIS,
+            });
+            out.push(Prim::Block {
+                c: [0.0, 0.0, 0.985 * h],
+                s: [0.075 * h, 0.075 * h, 0.022 * h],
+                col: HIVIS,
+            });
         }
         // adult, youth, child, and an imported model (not read by this app yet) as an adult
         _ => person(&mut out, h, 0.0, body, DARK, ph, amp, false),
@@ -207,7 +397,14 @@ pub struct Motion {
 impl Motion {
     fn size(&mut self, n: usize) {
         if self.has.len() != n {
-            *self = Motion { h: vec![0.0; n], ph: vec![0.0; n], x: vec![0.0; n], y: vec![0.0; n], amp: vec![0.0; n], has: vec![false; n] };
+            *self = Motion {
+                h: vec![0.0; n],
+                ph: vec![0.0; n],
+                x: vec![0.0; n],
+                y: vec![0.0; n],
+                amp: vec![0.0; n],
+                has: vec![false; n],
+            };
         }
     }
     /// Person `i` of `n` is now at (px, py): returns (heading, walking phase, stride 0..1).
@@ -249,7 +446,11 @@ const LIGHT: [f32; 3] = [0.39, -0.29, 0.83];
 fn shade(c: Color32, n: [f32; 3]) -> Color32 {
     let d = (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
     let f = 0.62 + 0.38 * d;
-    Color32::from_rgb((c.r() as f32 * f) as u8, (c.g() as f32 * f) as u8, (c.b() as f32 * f) as u8)
+    Color32::from_rgb(
+        (c.r() as f32 * f) as u8,
+        (c.g() as f32 * f) as u8,
+        (c.b() as f32 * f) as u8,
+    )
 }
 
 /// What the 3D view draws: a flat face (3 or more points) or a line of a given width in metres.
@@ -261,20 +462,76 @@ pub enum Piece {
 /// A figure's parts in the model: at `pos` (feet), turned to heading `psi`.
 pub fn place(prims: &[Prim], pos: (f64, f64, f32), psi: f32) -> Vec<Piece> {
     let (c, s) = (psi.cos(), psi.sin());
-    let w = |p: [f32; 3]| -> (f64, f64, f32) { (pos.0 + (p[0] * c - p[1] * s) as f64, pos.1 + (p[0] * s + p[1] * c) as f64, pos.2 + p[2]) };
+    let w = |p: [f32; 3]| -> (f64, f64, f32) {
+        (
+            pos.0 + (p[0] * c - p[1] * s) as f64,
+            pos.1 + (p[0] * s + p[1] * c) as f64,
+            pos.2 + p[2],
+        )
+    };
     let rot = |n: [f32; 3]| [n[0] * c - n[1] * s, n[0] * s + n[1] * c, n[2]];
     let mut out = vec![];
     for p in prims {
         match p {
             Prim::Block { c: ct, s: hs, col } => {
-                let k = |sx: f32, sy: f32, sz: f32| w([ct[0] + sx * hs[0], ct[1] + sy * hs[1], ct[2] + sz * hs[2]]);
+                let k = |sx: f32, sy: f32, sz: f32| {
+                    w([ct[0] + sx * hs[0], ct[1] + sy * hs[1], ct[2] + sz * hs[2]])
+                };
                 let faces: [([f32; 3], [(f64, f64, f32); 4]); 6] = [
-                    ([0.0, 0.0, 1.0], [k(-1.0, -1.0, 1.0), k(1.0, -1.0, 1.0), k(1.0, 1.0, 1.0), k(-1.0, 1.0, 1.0)]),
-                    ([0.0, 0.0, -1.0], [k(-1.0, -1.0, -1.0), k(1.0, -1.0, -1.0), k(1.0, 1.0, -1.0), k(-1.0, 1.0, -1.0)]),
-                    ([1.0, 0.0, 0.0], [k(1.0, -1.0, -1.0), k(1.0, 1.0, -1.0), k(1.0, 1.0, 1.0), k(1.0, -1.0, 1.0)]),
-                    ([-1.0, 0.0, 0.0], [k(-1.0, -1.0, -1.0), k(-1.0, 1.0, -1.0), k(-1.0, 1.0, 1.0), k(-1.0, -1.0, 1.0)]),
-                    ([0.0, 1.0, 0.0], [k(-1.0, 1.0, -1.0), k(1.0, 1.0, -1.0), k(1.0, 1.0, 1.0), k(-1.0, 1.0, 1.0)]),
-                    ([0.0, -1.0, 0.0], [k(-1.0, -1.0, -1.0), k(1.0, -1.0, -1.0), k(1.0, -1.0, 1.0), k(-1.0, -1.0, 1.0)]),
+                    (
+                        [0.0, 0.0, 1.0],
+                        [
+                            k(-1.0, -1.0, 1.0),
+                            k(1.0, -1.0, 1.0),
+                            k(1.0, 1.0, 1.0),
+                            k(-1.0, 1.0, 1.0),
+                        ],
+                    ),
+                    (
+                        [0.0, 0.0, -1.0],
+                        [
+                            k(-1.0, -1.0, -1.0),
+                            k(1.0, -1.0, -1.0),
+                            k(1.0, 1.0, -1.0),
+                            k(-1.0, 1.0, -1.0),
+                        ],
+                    ),
+                    (
+                        [1.0, 0.0, 0.0],
+                        [
+                            k(1.0, -1.0, -1.0),
+                            k(1.0, 1.0, -1.0),
+                            k(1.0, 1.0, 1.0),
+                            k(1.0, -1.0, 1.0),
+                        ],
+                    ),
+                    (
+                        [-1.0, 0.0, 0.0],
+                        [
+                            k(-1.0, -1.0, -1.0),
+                            k(-1.0, 1.0, -1.0),
+                            k(-1.0, 1.0, 1.0),
+                            k(-1.0, -1.0, 1.0),
+                        ],
+                    ),
+                    (
+                        [0.0, 1.0, 0.0],
+                        [
+                            k(-1.0, 1.0, -1.0),
+                            k(1.0, 1.0, -1.0),
+                            k(1.0, 1.0, 1.0),
+                            k(-1.0, 1.0, 1.0),
+                        ],
+                    ),
+                    (
+                        [0.0, -1.0, 0.0],
+                        [
+                            k(-1.0, -1.0, -1.0),
+                            k(1.0, -1.0, -1.0),
+                            k(1.0, -1.0, 1.0),
+                            k(-1.0, -1.0, 1.0),
+                        ],
+                    ),
                 ];
                 for (n, q) in faces {
                     out.push(Piece::Face(q.to_vec(), shade(*col, rot(n))));
@@ -288,7 +545,10 @@ pub fn place(prims: &[Prim], pos: (f64, f64, f32), psi: f32) -> Vec<Piece> {
                         w([ct[0] + r * a.cos(), ct[1], ct[2] + r * a.sin()])
                     })
                     .collect();
-                out.push(Piece::Face(ring, shade(*col, rot([0.0, 1.0, 0.0]).map(f32::abs))));
+                out.push(Piece::Face(
+                    ring,
+                    shade(*col, rot([0.0, 1.0, 0.0]).map(f32::abs)),
+                ));
             }
         }
     }
@@ -299,7 +559,12 @@ pub fn place(prims: &[Prim], pos: (f64, f64, f32), psi: f32) -> Vec<Piece> {
 mod tests {
     use super::*;
     fn profile(name: &str, figure: Option<&str>) -> Profile {
-        let mut p = Profile { id: "p".into(), name: name.into(), speed: 1.0, extra: Default::default() };
+        let mut p = Profile {
+            id: "p".into(),
+            name: name.into(),
+            speed: 1.0,
+            extra: Default::default(),
+        };
         if let Some(f) = figure {
             p.extra.insert("figure".into(), serde_json::json!(f));
         }
@@ -342,7 +607,11 @@ mod tests {
                     }
                 }
                 assert!(lo >= 3.0 - 0.02 && lo <= 3.0 + 0.12, "{k}: feet at {lo}");
-                assert!(hi <= 3.0 + height(&k) + 0.03, "{k}: top {hi} over {}", height(&k));
+                assert!(
+                    hi <= 3.0 + height(&k) + 0.03,
+                    "{k}: top {hi} over {}",
+                    height(&k)
+                );
                 // the longest is a bed with the porter behind it
                 assert!(far < 1.9, "{k}: reaches {far} m");
             }
@@ -357,7 +626,11 @@ mod tests {
         for k in 1..40 {
             last = m.update(3, 1, 0.0, k as f32 * 0.06);
         }
-        assert!((last.0 - std::f32::consts::FRAC_PI_2).abs() < 0.01, "faces +y: {}", last.0);
+        assert!(
+            (last.0 - std::f32::consts::FRAC_PI_2).abs() < 0.01,
+            "faces +y: {}",
+            last.0
+        );
         assert!(last.1 > 9.0 && last.2 > 0.9);
         for _ in 0..40 {
             last = m.update(3, 1, 0.0, 39.0 * 0.06);
@@ -384,7 +657,10 @@ mod tests {
         app.engine = 1;
         app.run(&ctx);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 880.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 880.0),
+            )),
             ..Default::default()
         };
         let mut frames = 0;
@@ -411,7 +687,10 @@ mod tests {
         }
         let s = app.agents.as_ref().unwrap().sim.summary();
         assert_eq!((s.total, s.out), (alone.total, alone.out));
-        assert_eq!((s.time, s.avg_time, s.max_travel), (alone.time, alone.avg_time, alone.max_travel));
+        assert_eq!(
+            (s.time, s.avg_time, s.max_travel),
+            (alone.time, alone.avg_time, alone.max_travel)
+        );
         assert!((s.time - 172.7).abs() < 0.05);
     }
 }
