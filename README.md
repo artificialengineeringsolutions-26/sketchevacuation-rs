@@ -22,8 +22,10 @@ Windows desktop app and the web app (WebAssembly), and opens the same project fi
 - **SFPE hydraulic (hand calculation)**: people walk from each room's centre to the nearest exit by the shortest
   route at the reference speed (stair speed from the SFPE k table on flights) and queue at every opening, which passes
   `flow × (width − 2 × boundary layer)` people per second (`flow` 1.32 p/s/m on the level, scaled by the stair k on a
-  flight). Not modelled: slowing with density while walking, room density limits, route changes to avoid queues,
-  walls inside a room. Checked against the web app's SFPE agent engine: sample building 178.5 s vs 172.7 s; a
+  flight). People placed one by one count in the room they stand in. Not modelled: people arriving during the run (a
+  warning gives their number), slowing with density while walking, room density limits, route changes to avoid queues
+  (a warning says where two exits are equally near and everyone goes to one), walls inside a room. Checked against
+  the web app's SFPE agent engine: sample building 178.5 s vs 172.7 s; a
   20-storey office with two stairs 936 s vs 927 s.
 
 ## Optional features (same project keys as the web app)
@@ -37,6 +39,11 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
 - Queues (service points and a line), places (one person each), triggers (who notices, when, how many respond, rank).
 - Doors and exits on a timetable (closed, open, one way). Routes are replanned when a door shuts or opens.
 - Smoke from an FDS run (devices), FED, slower walking in smoke. Scenarios and repeated runs.
+- Plan import: DXF drawings (layers into rooms or obstructions) and IFC models from Revit (storeys, rooms, doors, final
+  exits, stairs, walls as a background; room uses guessed from names). `crates/core/tests/ifc.rs` checks the IFC reader
+  and the project it builds against the web app's.
+- People tool: place people one by one or in a block (how many, spacing, profile) inside a room; they are added to the
+  room's own count. `crates/core/tests/people.rs` checks the same clicks give the same people as the web app.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
 ## Logo
