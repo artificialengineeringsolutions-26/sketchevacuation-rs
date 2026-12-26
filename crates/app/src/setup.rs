@@ -675,6 +675,22 @@ fn profiles(app: &mut App, ui: &mut egui::Ui) -> bool {
                             ch |= ui.text_edit_singleline(&mut p.name).changed();
                         });
                         ch |= num_field(ui, "Walking speed", &mut p.speed, 0.1, 3.0, 0.01, " m/s");
+                        // the figure this profile is drawn as in 3D (same key as the web app; visual only)
+                        let auto = crate::figures::kind_of(&es_core::Profile { extra: Default::default(), ..p.clone() });
+                        let own = s_of(&Value::Object(p.extra.clone()), "figure").to_string();
+                        let mut figs: Vec<(String, String)> = crate::figures::kinds().into_iter().filter(|k| k.0 != "custom" || own == "custom").collect();
+                        let auto_name = figs.iter().find(|k| k.0 == auto).map(|k| k.1.clone()).unwrap_or_default();
+                        figs.insert(0, (String::new(), format!("From the name ({auto_name})")));
+                        ui.horizontal(|ui| {
+                            ui.label("3D figure");
+                            if let Some(v) = combo(ui, ("fig", k), &own, &figs) {
+                                set_opt(&mut p.extra, "figure", if v.is_empty() { None } else { Some(json!(v)) });
+                                ch = true;
+                            }
+                        });
+                        if own == "custom" {
+                            ui.label(RichText::new("Imported model: this app does not read imported models yet and draws an adult. The model stays in the project.").weak());
+                        }
                         let e = &mut p.extra;
                         let logn = s_of(&Value::Object(e.clone()), "preDist") == "lognormal";
                         let mut kind = if logn {

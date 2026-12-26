@@ -64,6 +64,15 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
     run times; the app's own tests (2) drive the sketch view with pointer events.
   - Not ported yet: the per-room "Stadium seating" editor (seats, rows, bench, standing terrace with the code
     tables) and "Add a stand" on the Stadium setup page; rooms that carry such seating are still counted.
+- 3D figures (a start; `crates/app/src/figures.rs`): in the 3D view people are drawn as simple figures by their
+  profile's **3D figure** (adult, youth, child, older adult with a cane, wheelchair user, walking-aid user, patient
+  in a bed with a porter and drip stand, patient walking with a drip stand, staff, maintenance worker), facing the
+  way they walk, with a stride that follows the distance walked. Figures / Dots switch above the 3D view; people
+  too small to read on screen, and any beyond 1,500, stay dots. The kinds, heights and the rule that picks a kind
+  from a profile are the web app's (table written by `tools/figure_kinds.js`); the shapes are plain blocks and
+  limbs drawn for this app, simpler than the web app's. Visual only: a test runs the sample building with figures
+  drawn and requires the same result as the engine alone. Not done: imported .glb/.gltf/.obj models (drawn as an
+  adult; the model stays in the project), figures for people placed before a run, shadows, figures on the plan.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
 ## Logo
