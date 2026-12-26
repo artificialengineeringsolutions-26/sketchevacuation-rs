@@ -5,6 +5,9 @@
 //! `Fsmax × effective width` people per second (effective width = clear width − 2 × boundary layer;
 //! Fsmax = SFPE specific flow at the optimum density, k = 1.40 on the level, the stair k on a flight).
 //! People are moved as a fluid in 0.25 s steps, first come first served at each opening.
+//! People placed one by one (the People tool) are added to the load of the room they stand in, so they walk from
+//! the room centre like everyone else in it; one standing in no room is left out, with a warning, as in the agent
+//! engines. People who arrive during the run are not in this method, and a warning says how many.
 //! What it leaves out, on purpose: slowing with crowd density while walking, room density limits, route
 //! changes to avoid queues, walls inside a room. Use it to check the agent engines and to size widths.
 
@@ -40,6 +43,9 @@ pub struct Result {
     pub warnings: Vec<String>,
 }
 
+/// Time step, s. Two walks that differ by less than one step count as equal.
+const DT: f64 = 0.25;
+
 struct Packet {
     amount: f64,
     /// Route: node indices, the last one an exit.
@@ -53,6 +59,16 @@ pub fn run(m: &Model) -> Result {
     run_on(m, &net)
 }
 
+/// People set to arrive over time (each room's `arrivals` count, as the agent engines read it).
+fn arriving(m: &Model) -> usize {
+    m.rooms
+        .iter()
+        .filter_map(|r| r.extra.get("arrivals")?.get("count")?.as_f64())
+        .filter(|c| *c > 0.0)
+        .map(|c| c as usize)
+        .sum()
+}
+
 pub fn run_on(m: &Model, net: &Network) -> Result {
     let p = &m.params;
     let speed = if p.ref_speed > 0.0 { p.ref_speed } else { 1.19 };
@@ -60,6 +76,12 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
     let mut warnings = net.warnings.clone();
     let (dist, next) = network::routes(net);
     let k = net.nodes.len();
+    // walk to each exit on its own, to see where two exits are equally near
+    let to_exit: Vec<(usize, Vec<f64>)> = (0..k)
+        .filter(|&i| net.nodes[i].kind == NodeKind::Exit)
+        .map(|e| (e, network::routes_to(net, |i| i == e).0))
+        .collect();
+    let mut ties: Vec<(usize, u32)> = vec![];
 
     // capacity of each opening, p/s
     let cap: Vec<f64> = net
@@ -84,11 +106,30 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
     let mut packets: Vec<Packet> = vec![];
     let mut people = 0u32;
     let mut walk_time: f64 = 0.0;
+    let (placed, lost) = es_core::people::counts(m);
+    if lost > 0 {
+        warnings.push(format!(
+            "{lost} placed {} outside every room and {} left out. Move them into a room.",
+            if lost > 1 {
+                "people stand"
+            } else {
+                "person stands"
+            },
+            if lost > 1 { "were" } else { "was" }
+        ));
+    }
+    let arriving = arriving(m);
+    if arriving > 0 {
+        warnings.push(format!(
+            "{arriving} people who arrive during the run are not in the hand calculation, so its time is for fewer people. Use an agent engine to include them."
+        ));
+    }
     for (r, info) in net.rooms.iter().enumerate() {
-        if info.load == 0 {
+        let load = info.load + placed.get(r).copied().unwrap_or(0) as u32;
+        if load == 0 {
             continue;
         }
-        people += info.load;
+        people += load;
         let first = net.room_nodes[r]
             .iter()
             .copied()
@@ -101,10 +142,23 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         let Some(first) = first else {
             warnings.push(format!(
                 "{} ({} people) has no route to an exit.",
-                info.name, info.load
+                info.name, load
             ));
             continue;
         };
+        let mut walks: Vec<f64> = to_exit
+            .iter()
+            .map(|(_, d)| {
+                net.room_nodes[r]
+                    .iter()
+                    .map(|&q| es_core::geom::len(info.centre, net.nodes[q].at) + d[q])
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .collect();
+        walks.sort_by(f64::total_cmp);
+        if walks.len() > 1 && (walks[1] - walks[0]) / speed < DT {
+            ties.push((r, load));
+        }
         let mut nodes = vec![first];
         let mut legs = vec![es_core::geom::len(info.centre, net.nodes[first].at) / speed];
         let mut cur = first;
@@ -128,7 +182,7 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         walk_time = walk_time.max(legs.iter().sum());
         let id = routes.len();
         packets.push(Packet {
-            amount: info.load as f64,
+            amount: load as f64,
             route: id,
             step: 0,
             ready: legs[0],
@@ -136,6 +190,21 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         routes.push((nodes, legs));
     }
 
+    if !ties.is_empty() {
+        let n: u32 = ties.iter().map(|t| t.1).sum();
+        let mut names: Vec<&str> = ties
+            .iter()
+            .take(3)
+            .map(|t| net.rooms[t.0].name.as_str())
+            .collect();
+        if ties.len() > 3 {
+            names.push("others");
+        }
+        warnings.push(format!(
+            "{n} people ({}) have two or more exits equally near. The hand calculation sends everyone in a room to one exit and does not share them out, so its time can be too long and the queues at the exits uneven. Use an agent engine to see them share.",
+            names.join(", ")
+        ));
+    }
     let mut res: Vec<OpeningResult> = net
         .nodes
         .iter()
@@ -151,7 +220,7 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
             max_queue: 0.0,
         })
         .collect();
-    let dt = 0.25;
+    let dt = DT;
     let total = packets.iter().map(|q| q.amount).sum::<f64>();
     let mut out = 0.0;
     let mut t = 0.0;

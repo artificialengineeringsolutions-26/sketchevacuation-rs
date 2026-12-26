@@ -70,3 +70,108 @@ fn rust_highrise_matches_web_highrise() {
     assert_eq!(r.people, w.people);
     assert!((r.time - w.time).abs() < 1.0, "{} vs {}", r.time, w.time);
 }
+
+/// The People tool's test model with the 449 people its clicks place: (before, after).
+fn with_placed_people() -> (Model, Model) {
+    let e: serde_json::Value =
+        serde_json::from_str(include_str!("../../core/tests/data/people_web.json")).unwrap();
+    let before = Model::from_json(&e["before"].to_string()).unwrap();
+    let mut after = before.clone();
+    after.extra.insert("people".into(), e["people"].clone());
+    (before, after)
+}
+/// Room loads 416 and 449 placed: every engine must run 865. The hand calculation used to run 416 without a word.
+#[test]
+fn placed_people_are_in_the_hand_calculation() {
+    let (before, after) = with_placed_people();
+    let (a, b) = (hydraulic::run(&before), hydraulic::run(&after));
+    assert_eq!((a.people, b.people), (416, 865));
+    assert!((b.out - 865.0).abs() < 1e-3, "{} out", b.out);
+    // twice the people through the same openings takes longer
+    assert!(b.time > a.time + 10.0, "{} s then {} s", a.time, b.time);
+    println!("hand calculation: {:.1} s then {:.1} s", a.time, b.time);
+}
+#[test]
+fn placed_people_are_in_both_agent_engines() {
+    let (_, after) = with_placed_people();
+    let hand = hydraulic::run(&after).people as usize;
+    for mode in ["sfpe", "steering"] {
+        let mut m = after.clone();
+        m.params.mode = mode.into();
+        assert_eq!(es_engines::agents::start(&m).unwrap().n, hand, "{mode}");
+    }
+}
+/// 100 people by the room's load and 50 placed in it leave as 150 people by the load would.
+#[test]
+fn placed_people_count_as_room_load() {
+    let text = |over: u32| {
+        format!(
+            r#"{{"floors":[{{"id":"f","name":"G","z":0}}],
+      "rooms":[{{"id":"r","floor":"f","name":"Hall","pts":[[0,0],[10,0],[10,10],[0,10]],"factor":1,"over_ride":{over}}}],
+      "exits":[{{"id":"e","floor":"f","name":"Exit","a":[4.5,10],"b":[5.5,10]}}],
+      "params":{{"flow":1.32,"boundary":0.15,"refSpeed":1.19}}}}"#
+        )
+    };
+    let mut m = Model::from_json(&text(100)).unwrap();
+    let people: Vec<_> = (0..50)
+        .map(|k| serde_json::json!({"id": format!("p{k}"), "floor": "f", "x": 1.0 + (k % 10) as f64 * 0.8, "y": 1.0 + (k / 10) as f64 * 0.8}))
+        .collect();
+    m.extra.insert("people".into(), people.into());
+    let r = hydraulic::run(&m);
+    let w = hydraulic::run(&Model::from_json(&text(150)).unwrap());
+    assert_eq!((r.people, w.people), (150, 150));
+    assert_eq!(r.time, w.time);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+#[test]
+fn people_left_out_of_the_hand_calculation_are_named() {
+    let mut m = Model::from_json(include_str!("data/sample.json")).unwrap();
+    let f = m.floors[0].id.clone();
+    m.extra.insert(
+        "people".into(),
+        serde_json::json!([{"id":"p1","floor":f,"x":-500.0,"y":-500.0}]),
+    );
+    m.rooms[0].extra.insert(
+        "arrivals".into(),
+        serde_json::json!({"count": 30, "rate": 1}),
+    );
+    let r = hydraulic::run(&m);
+    assert_eq!(r.people, 416);
+    let has = |t: &str| r.warnings.iter().any(|w| w.contains(t));
+    assert!(
+        has("1 placed person stands outside every room"),
+        "{:?}",
+        r.warnings
+    );
+    assert!(
+        has("30 people who arrive during the run"),
+        "{:?}",
+        r.warnings
+    );
+}
+
+/// Two exits equally near: everyone goes to one of them, and the result says so. One of them nearer: no warning.
+#[test]
+fn two_exits_equally_near_are_reported() {
+    let hall = |x: f64| {
+        Model::from_json(&format!(
+            r#"{{"floors":[{{"id":"f","name":"G","z":0}}],
+      "rooms":[{{"id":"r","floor":"f","name":"Hall","pts":[[0,0],[10,0],[10,10],[0,10]],"factor":2.5}}],
+      "exits":[{{"id":"e1","floor":"f","name":"Exit 1","a":[0,4.5],"b":[0,5.5]}},
+               {{"id":"e2","floor":"f","name":"Exit 2","a":[{x},10],"b":[{},10]}}],
+      "params":{{"flow":1.32,"boundary":0.15,"refSpeed":1.19}}}}"#,
+            x + 1.0
+        ))
+        .unwrap()
+    };
+    let tie = |r: &hydraulic::Result| {
+        r.warnings
+            .iter()
+            .any(|w| w.starts_with("40 people (Hall) have two or more exits equally near"))
+    };
+    let r = hydraulic::run(&hall(4.5));
+    assert_eq!(r.openings.len(), 1, "everyone goes to one exit");
+    assert!(tie(&r), "{:?}", r.warnings);
+    let r = hydraulic::run(&hall(8.5));
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
