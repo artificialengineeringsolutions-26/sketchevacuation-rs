@@ -75,7 +75,12 @@ macro_rules! case {
         fn $name() {
             let (_, gap) = same_as_web($key);
             // the web app's own pass mark on its Verification page: within 10% of the Pathfinder mean
-            assert!(gap.abs() <= 10.0, "{}: gap {gap:+.1}%", $key);
+            assert!(
+                gap.abs() <= 10.0,
+                "{}: gap {gap:+.1}%. (S2, the 2 m door, is the known gap: +9.7% on 24 Dec 2026, so a small honest \
+                 change to the engine can turn it red.)",
+                $key
+            );
         }
     };
 }
@@ -128,6 +133,14 @@ fn traces(key: &str) -> Vec<OpeningTrace> {
         .map(|s| trace_opening(&m, s, 1500.0, a, b, 10).unwrap())
         .collect()
 }
+/// The walking speed of the case's own profile, m/s.
+fn walking_speed(key: &str) -> f64 {
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{}/{key}.json", dir())).unwrap())
+            .unwrap();
+    let m = v.get("model").unwrap_or(&v);
+    m["profiles"][0]["speed"].as_f64().unwrap()
+}
 /// Flow over the middle of the discharge (people 11 to n - 10) and over the last ten, p/s, means of 10 runs.
 fn mid_and_tail(r: &[Discharge]) -> (f64, f64) {
     let n = r[0].total;
@@ -152,8 +165,11 @@ fn mid_and_tail(r: &[Discharge]) -> (f64, f64) {
 ///   the same rate as its middle, per the task's own figures);
 /// - when ten are left, a third or more of them stand beside the door (outside its width, within 1 m of the
 ///   wall) and they move at under half a walking speed.
+///
+/// It passes only while the slow tail is there. When the 2 m door is fixed it fails: update the pinned figures then.
 #[test]
-fn s2_tail_diagnosis() {
+fn s2_tail_is_still_slow_update_when_fixed() {
+    const UPDATE: &str = "If the engine was changed on purpose, update the pinned figures.";
     let tr = traces("S2");
     let plain = runs("S2");
     for (t, d) in tr.iter().zip(&plain) {
@@ -169,18 +185,22 @@ fn s2_tail_diagnosis() {
     let total: usize = bins.iter().sum();
     assert!(
         bins.iter().all(|&c| c * 100 >= 15 * total),
-        "width use {bins:?}"
+        "width use {bins:?}. {UPDATE}"
     );
     let ds: Vec<Discharge> = tr.iter().map(|t| t.discharge.clone()).collect();
     let (mid, tail) = mid_and_tail(&ds);
     assert!(
         tail < 0.8 * mid,
-        "middle {mid:.2} p/s, last ten {tail:.2} p/s"
+        "middle {mid:.2} p/s, last ten {tail:.2} p/s. {UPDATE}"
     );
     let beside = mean(&tr.iter().map(|t| t.beside(1.0)).collect::<Vec<_>>());
     let speed = mean(&tr.iter().map(|t| t.tail_speed()).collect::<Vec<_>>());
-    assert!(beside >= 0.33, "beside the door {beside:.2}");
-    assert!(speed < 0.5 * 1.19, "tail speed {speed:.2} m/s");
+    assert!(beside >= 0.33, "beside the door {beside:.2}. {UPDATE}");
+    let walk = walking_speed("S2");
+    assert!(
+        speed < 0.5 * walk,
+        "tail speed {speed:.2} m/s, walking {walk} m/s. {UPDATE}"
+    );
 }
 
 /// The table for the report (`cargo test --release --test pathfinder s2_tail_table -- --ignored --nocapture`).
