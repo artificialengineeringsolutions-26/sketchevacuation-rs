@@ -5,7 +5,7 @@
 use crate::app::App;
 use egui::{Color32, RichText};
 use es_core::Model;
-use es_engines::agents::{self, Sim};
+use es_engines::agents::Sim;
 use serde_json::{json, Map, Value};
 
 const STEP_KINDS: [(&str, &str); 15] = [
@@ -339,6 +339,8 @@ pub struct RepRow {
     pub avg: Vec<f64>,
     pub fed: Vec<f64>,
     pub stalled: usize,
+    /// runs of a stadium that could not start people at their seats: their times are likely to be too short
+    pub unseated: usize,
     pub err: Option<String>,
 }
 pub struct Repeats {
@@ -382,6 +384,7 @@ impl Repeats {
                 avg: vec![],
                 fed: vec![],
                 stalled: 0,
+                unseated: 0,
                 err: None,
             });
             for seed in 1..=self.n as u32 {
@@ -416,7 +419,8 @@ impl Repeats {
             m.extra
                 .insert("activeScenario".into(), Value::from(id.clone()));
             m.params.extra.insert("seed".into(), Value::from(seed));
-            match agents::start(&m) {
+            // the same start as a single run: a stadium from its seats, where that can be done
+            match es_engines::seated::start(&m).map(|r| r.0) {
                 Ok(sim) => self.cur = Some((id, name, seed, sim)),
                 Err(e) => {
                     if let Some(r) = self.rows.iter_mut().find(|r| r.name == name) {
@@ -448,6 +452,9 @@ impl Repeats {
                 }
                 if stalled {
                     r.stalled += 1;
+                }
+                if es_engines::seated::caution(sim).is_some() {
+                    r.unseated += 1;
                 }
             }
             self.cur = None;
@@ -2134,6 +2141,10 @@ fn repeats(app: &mut App, ui: &mut egui::Ui) {
                     ui.end_row();
                 }
             });
+            let unseated: usize = r.rows.iter().map(|x| x.unseated).sum();
+            if unseated > 0 {
+                ui.colored_label(WARN, RichText::new(format!("{} ({unseated} run(s).)", es_engines::seated::TIME_TOO_SHORT)).strong());
+            }
             let stalled: usize = r.rows.iter().map(|x| x.stalled).sum();
             if stalled > 0 {
                 ui.colored_label(WARN, format!("{stalled} run(s) stopped early (nobody left for 240 s)."));
@@ -2438,5 +2449,43 @@ pub fn ifc_window(app: &mut App, ctx: &egui::Context) {
         });
     if !open || close {
         app.ifc_note = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Repeated runs start a stadium the way a single run does: from its seats, and with a count of the runs that
+    /// could not (their times are likely to be too short).
+    #[test]
+    fn repeated_runs_of_a_stadium_start_at_the_seats() {
+        let m = Model::from_json(include_str!(
+            "../../engines/tests/data/stadium/sketch_small_run.json"
+        ))
+        .unwrap();
+        let once = es_engines::seated::run(&m, 7200.0)
+            .unwrap()
+            .0
+            .summary()
+            .time;
+        let mut with_person = m.clone();
+        with_person.extra.insert(
+            "people".into(),
+            json!([{ "id": "q1", "x": 0.0, "y": -10.6, "floor": m.floors[0].id, "profile": m.profiles[0].id }]),
+        );
+        for (m, unseated) in [(&m, 0), (&with_person, 1)] {
+            let mut r = Repeats {
+                n: 1,
+                ..Default::default()
+            };
+            r.begin(m);
+            while r.tick() {}
+            assert_eq!(r.rows[0].times.len(), 1);
+            assert_eq!(r.rows[0].unseated, unseated);
+            if unseated == 0 {
+                assert!((r.rows[0].times[0] - once).abs() < 0.05);
+            }
+        }
     }
 }

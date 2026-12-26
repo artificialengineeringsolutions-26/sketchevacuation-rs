@@ -82,6 +82,9 @@ fn main() {
                 sim.stalled,
                 t0.elapsed().as_secs_f64()
             );
+            if let Some(c) = es_engines::seated::caution(&sim) {
+                println!("   {c}");
+            }
             if sim.has_ext {
                 println!(
                     "   safe place {}  helped out {}  waiting for help {}{}",

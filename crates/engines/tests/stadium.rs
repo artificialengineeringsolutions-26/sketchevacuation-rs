@@ -80,3 +80,23 @@ fn stadium_with_features_is_started_by_the_engine_and_warns() {
     let (s, used) = seated::start(&b).unwrap();
     assert!(!used && !s.warnings.iter().any(|w| w == seated::NOT_SEATED));
 }
+
+/// The caution stands beside the time and on the first line of every export of a run that did not start at the seats,
+/// and nowhere else.
+#[test]
+fn an_unseated_stadium_run_carries_the_caution_into_every_export() {
+    let (m, _) = project();
+    let (seated_run, _) = seated::start(&m).unwrap();
+    assert_eq!(seated::caution(&seated_run), None);
+    assert_eq!(seated::export(&seated_run, "a,b\n".into()), "a,b\n");
+    let mut m2 = m.clone();
+    m2.extra.insert("people".into(), serde_json::json!([{ "id": "q1", "x": 0.0, "y": -10.6, "floor": m.floors[0].id, "profile": m.profiles[0].id }]));
+    let (s, _) = seated::start(&m2).unwrap();
+    assert_eq!(seated::caution(&s), Some(seated::TIME_TOO_SHORT));
+    let (d, r, p) = s.history_csv(&[]);
+    for csv in [d, r, p] {
+        let out = seated::export(&s, csv.clone());
+        assert!(out.starts_with("\"THIS TIME IS LIKELY TO BE TOO SHORT"));
+        assert!(out.ends_with(&csv));
+    }
+}

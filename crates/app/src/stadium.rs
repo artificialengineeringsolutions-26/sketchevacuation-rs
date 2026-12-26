@@ -1217,7 +1217,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         });
         if let Some(r) = sd::rule(&sk.rule) {
             ui.label(RichText::new(format!("{}.", r.name)).strong());
-            note(ui, r.src);
+            note(ui, &r.note());
         }
         note(ui, "Not modelled: concourses, stairs and routes beyond each exit, and the space between stands. Rise per row 0.35 m is a placeholder: set it from the sightline design.");
         note(ui, "Screening tool: not reviewed by a registered fire engineer.");
@@ -1367,7 +1367,7 @@ pub fn gen_window(app: &mut App, ctx: &egui::Context) {
         note(ui, "Rise per row 0.35 m is a starting value only: set it from the sightline design. Vomitories are modelled as exits at the front gangway; the stairs below them are not modelled.");
         if let Some(r) = sd::rule(&o.rule) {
             ui.label(RichText::new(format!("{}.", r.name)).strong());
-            note(ui, r.src);
+            note(ui, &r.note());
         }
         ui.horizontal(|ui| {
             if ui.button("Generate (replaces the model)").clicked() {
@@ -1377,7 +1377,7 @@ pub fn gen_window(app: &mut App, ctx: &egui::Context) {
                 go = Some("run");
             }
         });
-        note(ui, "Green Guide capacity: exit width × 82 people per metre per minute on the level (66 on steps) × 8 minutes; the emergency time is 8, 6 or 2.5 minutes for low, medium or high fire risk. Not covered: EN 13200-1 (not read: paid standard), entry through turnstiles, sightlines. Screening tool: not reviewed by a registered fire engineer.");
+        note(ui, "[VERIFY] Not checked by AES against a held copy. Green Guide capacity: exit width × 82 people per metre per minute on the level (66 on steps) × 8 minutes; the emergency time is 8, 6 or 2.5 minutes for low, medium or high fire risk. Not covered: EN 13200-1 (not read: paid standard), entry through turnstiles, sightlines. Screening tool: not reviewed by a registered fire engineer.");
     });
     app.stadium.show_gen = open;
     match go {

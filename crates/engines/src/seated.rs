@@ -13,6 +13,25 @@ use serde_json::Value;
 
 pub const NOT_SEATED: &str = "People did not start at their seats: this project uses optional features (behaviours, placed people, alarms, smoke, timetabled doors or similar) and the Windows app can seat people only in a plain stadium model. The web app seats them; the time here is likely to be shorter.";
 
+/// Beside the time itself and in every export of a run that carries [`NOT_SEATED`].
+pub const TIME_TOO_SHORT: &str =
+    "THIS TIME IS LIKELY TO BE TOO SHORT: people did not start at their seats. Do not rely on it.";
+
+/// The words that must stand beside the time of this run, if any.
+pub fn caution(sim: &Sim) -> Option<&'static str> {
+    sim.warnings
+        .iter()
+        .any(|w| w == NOT_SEATED)
+        .then_some(TIME_TOO_SHORT)
+}
+/// An export of this run, with the caution as its first line where there is one.
+pub fn export(sim: &Sim, csv: String) -> String {
+    match caution(sim) {
+        Some(c) => format!("\"{c}\"\n{csv}"),
+        None => csv,
+    }
+}
+
 const TOP: [&str; 14] = [
     "name",
     "floors",

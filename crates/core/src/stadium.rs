@@ -28,6 +28,16 @@ pub struct Rule {
     pub src: &'static str,
 }
 
+/// Shown with every rule's source until Fire Protection Codes has checked the figures (review of 25 Dec 2026).
+pub const RULES_UNCHECKED: &str = "[VERIFY] AES has not checked these figures against a held copy of the documents named. Do not use them for a design.";
+
+impl Rule {
+    /// The source as it is shown to the user, with the caution in front.
+    pub fn note(&self) -> String {
+        format!("{RULES_UNCHECKED} {}", self.src)
+    }
+}
+
 pub const RULES: [Rule; 3] = [
     Rule {
         key: "FIFA",
@@ -61,7 +71,8 @@ pub const RULES: [Rule; 3] = [
     },
 ];
 
-/// People per metre per minute on steps and on the level, and the minutes allowed (Green Guide).
+/// People per metre per minute on steps and on the level, and the minutes allowed (Green Guide) [VERIFY: edition and
+/// section, against a held copy].
 pub const FLOW_STEP: f64 = 66.0;
 pub const FLOW_LEVEL: f64 = 82.0;
 pub const FLOW_MINUTES: f64 = 8.0;

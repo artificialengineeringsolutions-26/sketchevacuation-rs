@@ -247,6 +247,13 @@ pub fn results(r: &RunState, ui: &mut egui::Ui) {
             .size(30.0)
             .monospace(),
     );
+    if let Some(c) = es_engines::seated::caution(s) {
+        ui.label(
+            RichText::new(c)
+                .strong()
+                .color(Color32::from_rgb(198, 40, 40)),
+        );
+    }
     let state = if r.running {
         "running"
     } else if s.stalled {
@@ -555,6 +562,7 @@ pub fn results(r: &RunState, ui: &mut egui::Ui) {
                     } else {
                         ("sketchevacuation-people.csv", cp)
                     };
+                    let text = es_engines::seated::export(s, text);
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("CSV", &["csv"])

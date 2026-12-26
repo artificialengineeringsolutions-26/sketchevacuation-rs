@@ -1370,6 +1370,15 @@ impl App {
         let t = self.need_v * if self.need_min { 60.0 } else { 1.0 };
         let sim = self.agents.as_ref().map(|a| &a.sim);
         let r = en::exit_need(&self.model, sim, t, self.need_discount);
+        let caution = sim.and_then(es_engines::seated::caution);
+        if let Some(c) = caution {
+            ui.colored_label(Color32::from_rgb(198, 40, 40), RichText::new(c).strong());
+        }
+        // the figures after a run come from that run, so its caution goes with them
+        let as_csv = |r: &en::Need| match sim {
+            Some(s) => es_engines::seated::export(s, en::csv(r)),
+            None => en::csv(r),
+        };
         let f2 = |x: f64| {
             if x.is_infinite() {
                 "not possible".to_string()
@@ -1489,12 +1498,12 @@ impl App {
                 .add_filter("CSV", &["csv"])
                 .save_file()
             {
-                let _ = std::fs::write(p, en::csv(&r));
+                let _ = std::fs::write(p, as_csv(&r));
             }
         }
         #[cfg(target_arch = "wasm32")]
         if ui.button("Save this table as CSV").clicked() {
-            web_download("sketchevacuation-exit-widths.csv", &en::csv(&r));
+            web_download("sketchevacuation-exit-widths.csv", &as_csv(&r));
         }
     }
 

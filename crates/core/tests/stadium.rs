@@ -421,3 +421,11 @@ fn saved_stadium_opens_again() {
         }
     }
 }
+
+/// Until Fire Protection Codes has checked them, every design rule is shown with [VERIFY] in front.
+#[test]
+fn design_rules_are_shown_as_unchecked() {
+    for r in &es_core::stadium::RULES {
+        assert!(r.note().starts_with("[VERIFY]") && r.note().ends_with(r.src));
+    }
+}
