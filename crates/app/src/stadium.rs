@@ -58,7 +58,12 @@ impl Default for StadiumUi {
         StadiumUi {
             tool: SkTool::Stand,
             sel: None,
-            cam: Cam { cx: 0.0, cy: 0.0, k: 6.0, fitted: false },
+            cam: Cam {
+                cx: 0.0,
+                cy: 0.0,
+                k: 6.0,
+                fitted: false,
+            },
             pending: None,
             drag: None,
             dirty: false,
@@ -93,14 +98,21 @@ fn commit(app: &mut App, sk: &Sketch, undo: bool) {
     if undo {
         app.push_undo();
     }
-    app.model.extra.insert("sketch".into(), sd::sketch_value(sk));
+    app.model
+        .extra
+        .insert("sketch".into(), sd::sketch_value(sk));
     app.stadium.dirty = true;
 }
 /// Ids for new rooms, doors, exits and seat rows: "u" and a number above every such id still in the project.
 fn id_start(app: &App) -> u64 {
     let mut top = 0u64;
     let mut see = |v: &serde_json::Value| {
-        if let Some(n) = v.get("id").and_then(|i| i.as_str()).and_then(|s| s.strip_prefix('u')).and_then(|s| s.parse::<u64>().ok()) {
+        if let Some(n) = v
+            .get("id")
+            .and_then(|i| i.as_str())
+            .and_then(|s| s.strip_prefix('u'))
+            .and_then(|s| s.parse::<u64>().ok())
+        {
             top = top.max(n);
         }
     };
@@ -138,7 +150,11 @@ pub fn build(app: &mut App, ctx: &egui::Context, and_run: bool) {
             sd::thousands(sm.seats),
             n,
             if n > 1 { "s" } else { "" },
-            if and_run { "" } else { " Press Run to evacuate it." }
+            if and_run {
+                ""
+            } else {
+                " Press Run to evacuate it."
+            }
         ),
     );
     if and_run {
@@ -162,11 +178,26 @@ pub fn generate(app: &mut App, ctx: &egui::Context) {
     let p = sd::build_generated(&mut app.model, &o, &mut uid);
     after_build(app);
     app.engine = if o.mode == "steering" { 2 } else { 1 };
-    app.say(ctx, format!("Generated {} seats in {} stand{}. This replaced the model on this file.", sd::thousands(p.seats), p.s, if p.s > 1 { "s" } else { "" }));
+    app.say(
+        ctx,
+        format!(
+            "Generated {} seats in {} stand{}. This replaced the model on this file.",
+            sd::thousands(p.seats),
+            p.s,
+            if p.s > 1 { "s" } else { "" }
+        ),
+    );
 }
 /// The web app's worked stadium: 10,000 seats in two facing stands, 20 wheelchair spaces and 20 companion seats.
 pub fn load_generated_example(app: &mut App, ctx: &egui::Context) {
-    app.stadium.gen = sd::Options { capacity: 10000.0, stands: 2.0, wc: 20.0, comp: 20.0, mode: "sfpe".into(), ..sd::defaults("FIFA") };
+    app.stadium.gen = sd::Options {
+        capacity: 10000.0,
+        stands: 2.0,
+        wc: 20.0,
+        comp: 20.0,
+        mode: "sfpe".into(),
+        ..sd::defaults("FIFA")
+    };
     generate(app, ctx);
     app.name = "Stadium example".into();
 }
@@ -177,15 +208,31 @@ pub fn load_example(app: &mut App, ctx: &egui::Context) {
     app.stadium.sel = None;
     app.stadium.cam.fitted = false;
     let sm = sd::sketch_summary(&sk, None);
-    app.say(ctx, format!("Sketch example: {} seats in 4 stands. Change any stand, then Build and run.", sd::thousands(sm.seats)));
+    app.say(
+        ctx,
+        format!(
+            "Sketch example: {} seats in 4 stands. Change any stand, then Build and run.",
+            sd::thousands(sm.seats)
+        ),
+    );
 }
 
 /* ------------------------------------------------------------------ canvas -- */
 
 fn fit(app: &mut App, r: Rect, sk: &Sketch, sm: &Summary) {
-    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
     let mut g = |p: Pt| {
-        b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+        b = [
+            b[0].min(p[0]),
+            b[1].min(p[1]),
+            b[2].max(p[0]),
+            b[3].max(p[1]),
+        ];
     };
     if let Some(f) = &sk.field {
         g([f.x0, f.y0]);
@@ -200,7 +247,8 @@ fn fit(app: &mut App, r: Rect, sk: &Sketch, sm: &Summary) {
         b = [-60.0, -45.0, 60.0, 45.0];
     }
     let m = 40.0;
-    let k = ((r.width() - 2.0 * m) / (b[2] - b[0]).max(1.0) as f32).min((r.height() - 2.0 * m) / (b[3] - b[1]).max(1.0) as f32);
+    let k = ((r.width() - 2.0 * m) / (b[2] - b[0]).max(1.0) as f32)
+        .min((r.height() - 2.0 * m) / (b[3] - b[1]).max(1.0) as f32);
     let c = &mut app.stadium.cam;
     c.k = k.clamp(0.2, 400.0);
     c.cx = ((b[0] + b[2]) / 2.0) as f32;
@@ -210,7 +258,15 @@ fn fit(app: &mut App, r: Rect, sk: &Sketch, sm: &Summary) {
 
 /// Snap a screen point: to field corners and stand ends, else the 0.5 m grid and field edges; Ortho (or Shift)
 /// keeps the line from `from` level or upright.
-fn snap(app: &App, r: Rect, s: Pos2, sk: &Sketch, from: Option<Pt>, shift: bool, skip: Option<&str>) -> Pt {
+fn snap(
+    app: &App,
+    r: Rect,
+    s: Pos2,
+    sk: &Sketch,
+    from: Option<Pt>,
+    shift: bool,
+    skip: Option<&str>,
+) -> Pt {
     let cam = &app.stadium.cam;
     let tol = 10.0 / cam.k as f64;
     let mut p = cam.s2w(r, s);
@@ -262,7 +318,9 @@ fn in_poly(p: Pt, poly: &[Pt]) -> bool {
     let mut j = n - 1;
     for i in 0..n {
         let (a, b) = (poly[i], poly[j]);
-        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
             c = !c;
         }
         j = i;
@@ -297,7 +355,9 @@ fn gate_at(cam: &Cam, r: Rect, sm: &Summary, s: Pos2) -> Option<(usize, usize, b
     best.map(|b| b.1)
 }
 fn finish_stand(app: &mut App, ctx: &egui::Context, sk: &mut Sketch) {
-    let Some((a, b)) = app.stadium.pending.take() else { return };
+    let Some((a, b)) = app.stadium.pending.take() else {
+        return;
+    };
     if (b[0] - a[0]).hypot(b[1] - a[1]) < 3.0 {
         app.say(ctx, "A stand needs to be at least 3 m long.");
         return;
@@ -314,7 +374,17 @@ fn finish_stand(app: &mut App, ctx: &egui::Context, sk: &mut Sketch) {
     let mut t = sd::new_sketch_stand(&sk.rule, a, b, &name, &id);
     if let Some(prev) = sk.stands.last() {
         // a new stand copies the settings of the one before
-        t = SketchStand { id: t.id, name: t.name, a, b, flip: false, wc: 0, comp: 0, gates: Default::default(), ..prev.clone() };
+        t = SketchStand {
+            id: t.id,
+            name: t.name,
+            a,
+            b,
+            flip: false,
+            wc: 0,
+            comp: 0,
+            gates: Default::default(),
+            ..prev.clone()
+        };
     }
     sk.stands.push(t);
     commit(app, sk, true);
@@ -349,59 +419,141 @@ fn tag(painter: &egui::Painter, text: &str, at: Pos2, col: Color32, align: Align
     painter.rect_filled(r.expand(2.0), 2.0, Color32::from_white_alpha(215));
     painter.galley(r.min, g, col);
 }
-fn draw_stand(painter: &egui::Painter, cam: &Cam, r: Rect, t: &sd::StandSummary, st: &SketchStand, col: Color32, sel: bool, bad: bool, labels: bool, fade: f32) {
+fn draw_stand(
+    painter: &egui::Painter,
+    cam: &Cam,
+    r: Rect,
+    t: &sd::StandSummary,
+    st: &SketchStand,
+    col: Color32,
+    sel: bool,
+    bad: bool,
+    labels: bool,
+    fade: f32,
+) {
     let (p, f, k) = (&t.p, &t.f, cam.k as f64);
-    let quad = |u0: f64, v0: f64, u1: f64, v1: f64| -> Vec<Pos2> { f.rect(u0, v0, u1, v1).iter().map(|q| cam.w2s(r, *q)).collect() };
+    let quad = |u0: f64, v0: f64, u1: f64, v1: f64| -> Vec<Pos2> {
+        f.rect(u0, v0, u1, v1)
+            .iter()
+            .map(|q| cam.w2s(r, *q))
+            .collect()
+    };
     let a = |c: Color32, m: f32| c.gamma_multiply(m * fade);
-    painter.add(Shape::convex_polygon(quad(0.0, -p.lateral, p.l, 0.0), a(INK, 0.08), Stroke::new(1.0_f32, a(INK, 0.35))));
+    painter.add(Shape::convex_polygon(
+        quad(0.0, -p.lateral, p.l, 0.0),
+        a(INK, 0.08),
+        Stroke::new(1.0_f32, a(INK, 0.35)),
+    ));
     let bay = p.n as f64 * p.w + p.aisle;
     for b in 0..=p.blocks {
         let u0 = b as f64 * bay;
-        painter.add(Shape::convex_polygon(quad(u0, 0.0, u0 + p.aisle, p.dd), a(Color32::WHITE, 0.9), Stroke::new(1.0_f32, a(INK, 0.3))));
+        painter.add(Shape::convex_polygon(
+            quad(u0, 0.0, u0 + p.aisle, p.dd),
+            a(Color32::WHITE, 0.9),
+            Stroke::new(1.0_f32, a(INK, 0.3)),
+        ));
         if b == p.blocks {
             break;
         }
         let (b0, b1) = (u0 + p.aisle, u0 + p.aisle + p.n as f64 * p.w);
-        painter.add(Shape::convex_polygon(quad(b0, 0.0, b1, p.dd), a(col, 0.22), Stroke::new(1.0_f32, a(col, 0.8))));
+        painter.add(Shape::convex_polygon(
+            quad(b0, 0.0, b1, p.dd),
+            a(col, 0.22),
+            Stroke::new(1.0_f32, a(col, 0.8)),
+        ));
         if p.d * k > 3.5 {
             let w = ((p.d - p.clear) * k * 0.6).clamp(1.0, 3.0) as f32;
             for row in 0..p.rows {
                 let v = row as f64 * p.d + p.clear + (p.d - p.clear) / 2.0;
-                painter.line_segment([cam.w2s(r, f.at(b0 + 0.1, v)), cam.w2s(r, f.at(b1 - 0.1, v))], Stroke::new(w, a(col, 0.75)));
+                painter.line_segment(
+                    [cam.w2s(r, f.at(b0 + 0.1, v)), cam.w2s(r, f.at(b1 - 0.1, v))],
+                    Stroke::new(w, a(col, 0.75)),
+                );
             }
         }
     }
     let outline: Vec<Pos2> = t.poly.iter().map(|q| cam.w2s(r, *q)).collect();
-    let oc = if bad { BAD } else if sel { ACCENT } else { a(INK, 0.6) };
-    painter.add(Shape::closed_line(outline, Stroke::new(if sel || bad { 2.2_f32 } else { 1.2_f32 }, oc)));
+    let oc = if bad {
+        BAD
+    } else if sel {
+        ACCENT
+    } else {
+        a(INK, 0.6)
+    };
+    painter.add(Shape::closed_line(
+        outline,
+        Stroke::new(if sel || bad { 2.2_f32 } else { 1.2_f32 }, oc),
+    ));
     // exits
     let ew = (0.5 * k).clamp(3.0, 7.0) as f32;
     let exit = a(crate::plan::EXIT, 1.0);
     for (list, v) in [(&t.voms, -p.lateral), (&t.tops, p.dd)] {
         for q in list.iter() {
             let u0 = *q as f64 * bay;
-            painter.line_segment([cam.w2s(r, f.at(u0 + 0.05, v)), cam.w2s(r, f.at(u0 + p.aisle - 0.05, v))], Stroke::new(ew, exit));
+            painter.line_segment(
+                [
+                    cam.w2s(r, f.at(u0 + 0.05, v)),
+                    cam.w2s(r, f.at(u0 + p.aisle - 0.05, v)),
+                ],
+                Stroke::new(ew, exit),
+            );
         }
     }
     if st.ends {
         for u in [0.0, p.l] {
-            painter.line_segment([cam.w2s(r, f.at(u, -p.lateral + 0.05)), cam.w2s(r, f.at(u, -0.05))], Stroke::new(ew, exit));
+            painter.line_segment(
+                [
+                    cam.w2s(r, f.at(u, -p.lateral + 0.05)),
+                    cam.w2s(r, f.at(u, -0.05)),
+                ],
+                Stroke::new(ew, exit),
+            );
         }
     }
     if sel {
-        painter.extend(Shape::dashed_line(&[cam.w2s(r, st.a), cam.w2s(r, st.b)], Stroke::new(1.5_f32, ACCENT), 5.0, 4.0));
+        painter.extend(Shape::dashed_line(
+            &[cam.w2s(r, st.a), cam.w2s(r, st.b)],
+            Stroke::new(1.5_f32, ACCENT),
+            5.0,
+            4.0,
+        ));
         for e in [st.a, st.b] {
-            painter.circle(cam.w2s(r, e), 6.0, Color32::WHITE, Stroke::new(2.0_f32, ACCENT));
+            painter.circle(
+                cam.w2s(r, e),
+                6.0,
+                Color32::WHITE,
+                Stroke::new(2.0_f32, ACCENT),
+            );
         }
     }
     if labels && p.l * k > 60.0 {
         let m = cam.w2s(r, f.at(p.l / 2.0, p.dd / 2.0));
-        tag(painter, &st.name, m + egui::vec2(0.0, -9.0), INK, Align2::CENTER_CENTER, 13.0);
-        let mut line = format!("{} seats · {} × {} × {}", sd::thousands(p.seats), p.blocks, p.rows, p.n);
+        tag(
+            painter,
+            &st.name,
+            m + egui::vec2(0.0, -9.0),
+            INK,
+            Align2::CENTER_CENTER,
+            13.0,
+        );
+        let mut line = format!(
+            "{} seats · {} × {} × {}",
+            sd::thousands(p.seats),
+            p.blocks,
+            p.rows,
+            p.n
+        );
         if st.wc > 0 {
             line += &format!(" · {} wheelchair", st.wc);
         }
-        tag(painter, &line, m + egui::vec2(0.0, 9.0), Color32::from_gray(90), Align2::CENTER_CENTER, 11.0);
+        tag(
+            painter,
+            &line,
+            m + egui::vec2(0.0, 9.0),
+            Color32::from_gray(90),
+            Align2::CENTER_CENTER,
+            11.0,
+        );
     }
 }
 
@@ -421,7 +573,12 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
     // keys
     if !ctx.wants_keyboard_input() {
         let pressed = |k: egui::Key| ctx.input(|i| i.key_pressed(k) && !i.modifiers.command);
-        for (key, t) in [(egui::Key::V, SkTool::Select), (egui::Key::P, SkTool::Field), (egui::Key::T, SkTool::Stand), (egui::Key::G, SkTool::Gate)] {
+        for (key, t) in [
+            (egui::Key::V, SkTool::Select),
+            (egui::Key::P, SkTool::Field),
+            (egui::Key::T, SkTool::Stand),
+            (egui::Key::G, SkTool::Gate),
+        ] {
             if pressed(key) {
                 app.stadium.tool = t;
                 app.stadium.pending = None;
@@ -432,7 +589,9 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             app.stadium.drag = None;
             app.stadium.sel = None;
         }
-        if (pressed(egui::Key::Delete) || pressed(egui::Key::Backspace)) && app.stadium.sel.is_some() {
+        if (pressed(egui::Key::Delete) || pressed(egui::Key::Backspace))
+            && app.stadium.sel.is_some()
+        {
             remove_sel(app, &mut sk);
             sm = sd::sketch_summary(&sk, None);
         }
@@ -463,7 +622,10 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
     let primary = egui::PointerButton::Primary;
     // press and drag
     if resp.drag_started() {
-        let s0 = ui.input(|i| i.pointer.press_origin()).or(hover).unwrap_or(r.center());
+        let s0 = ui
+            .input(|i| i.pointer.press_origin())
+            .or(hover)
+            .unwrap_or(r.center());
         let w0 = app.stadium.cam.s2w(r, s0);
         app.stadium.drag = Some(if !resp.dragged_by(primary) {
             Drag::Pan
@@ -483,9 +645,14 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 SkTool::Gate => Drag::Pan,
                 SkTool::Select => {
                     let handle = match &app.stadium.sel {
-                        Some(SkSel::Stand(id)) => sk.stands.iter().find(|t| &t.id == id).and_then(|t| {
-                            [(t.a, false), (t.b, true)].into_iter().find(|(q, _)| app.stadium.cam.w2s(r, *q).distance(s0) < 10.0).map(|(_, e)| (t.id.clone(), e))
-                        }),
+                        Some(SkSel::Stand(id)) => {
+                            sk.stands.iter().find(|t| &t.id == id).and_then(|t| {
+                                [(t.a, false), (t.b, true)]
+                                    .into_iter()
+                                    .find(|(q, _)| app.stadium.cam.w2s(r, *q).distance(s0) < 10.0)
+                                    .map(|(_, e)| (t.id.clone(), e))
+                            })
+                        }
                         _ => None,
                     };
                     if let Some((id, end)) = handle {
@@ -550,7 +717,12 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
                         }
                         SkSel::Field => {
                             if let Some(f) = &mut sk.field {
-                                *f = Field { x0: f.x0 + dx, y0: f.y0 + dy, x1: f.x1 + dx, y1: f.y1 + dy };
+                                *f = Field {
+                                    x0: f.x0 + dx,
+                                    y0: f.y0 + dy,
+                                    x1: f.x1 + dx,
+                                    y1: f.y1 + dy,
+                                };
                             }
                         }
                     }
@@ -564,7 +736,12 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
     if resp.drag_stopped() {
         match app.stadium.drag.take() {
             Some(Drag::Field(a, b)) => {
-                let f = Field { x0: a[0].min(b[0]), y0: a[1].min(b[1]), x1: a[0].max(b[0]), y1: a[1].max(b[1]) };
+                let f = Field {
+                    x0: a[0].min(b[0]),
+                    y0: a[1].min(b[1]),
+                    x1: a[0].max(b[0]),
+                    y1: a[1].max(b[1]),
+                };
                 if f.x1 - f.x0 >= 2.0 && f.y1 - f.y0 >= 2.0 {
                     sk.field = Some(f);
                     commit(app, &sk, true);
@@ -591,13 +768,27 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 },
                 SkTool::Gate => {
                     if let Some((ix, k, top, _)) = gate_at(&app.stadium.cam, r, &sm, s) {
-                        let blocks = sm.stands.iter().find(|t| t.ix == ix).map(|t| t.p.blocks).unwrap_or(0);
+                        let blocks = sm
+                            .stands
+                            .iter()
+                            .find(|t| t.ix == ix)
+                            .map(|t| t.p.blocks)
+                            .unwrap_or(0);
                         let cur = sd::gate_on(&sk.stands[ix], top, k, blocks);
                         let st = &mut sk.stands[ix];
-                        if top { &mut st.gates.top } else { &mut st.gates.vom }.insert(k as u32, !cur);
+                        if top {
+                            &mut st.gates.top
+                        } else {
+                            &mut st.gates.vom
+                        }
+                        .insert(k as u32, !cur);
                         let msg = format!(
                             "{} the {} of {} aisle {}.",
-                            if cur { "Removed the exit at" } else { "Added an exit at" },
+                            if cur {
+                                "Removed the exit at"
+                            } else {
+                                "Added an exit at"
+                            },
                             if top { "back" } else { "front" },
                             st.name,
                             k + 1
@@ -622,23 +813,47 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
     /* ---- drawing ---- */
     painter.rect_filled(r, 0.0, Color32::from_rgb(246, 247, 249));
     let k = cam.k;
-    let step = if k > 25.0 { 1.0 } else if k > 5.0 { 5.0 } else if k > 1.2 { 10.0 } else { 50.0 };
+    let step = if k > 25.0 {
+        1.0
+    } else if k > 5.0 {
+        5.0
+    } else if k > 1.2 {
+        10.0
+    } else {
+        50.0
+    };
     let (tl, br) = (cam.s2w(r, r.min), cam.s2w(r, r.max));
-    let line = |strong: bool| Stroke::new(1.0_f32, Color32::from_black_alpha(if strong { 23 } else { 11 }));
+    let line = |strong: bool| {
+        Stroke::new(
+            1.0_f32,
+            Color32::from_black_alpha(if strong { 23 } else { 11 }),
+        )
+    };
     let mut x = (tl[0] / step).floor() * step;
     while x <= br[0] {
         let s = cam.w2s(r, [x, 0.0]).x;
-        painter.line_segment([Pos2::new(s, r.top()), Pos2::new(s, r.bottom())], line((x / (step * 5.0)).fract() == 0.0));
+        painter.line_segment(
+            [Pos2::new(s, r.top()), Pos2::new(s, r.bottom())],
+            line((x / (step * 5.0)).fract() == 0.0),
+        );
         x += step;
     }
     let mut y = (tl[1] / step).floor() * step;
     while y <= br[1] {
         let s = cam.w2s(r, [0.0, y]).y;
-        painter.line_segment([Pos2::new(r.left(), s), Pos2::new(r.right(), s)], line((y / (step * 5.0)).fract() == 0.0));
+        painter.line_segment(
+            [Pos2::new(r.left(), s), Pos2::new(r.right(), s)],
+            line((y / (step * 5.0)).fract() == 0.0),
+        );
         y += step;
     }
     let live = match &app.stadium.drag {
-        Some(Drag::Field(a, b)) => Some(Field { x0: a[0].min(b[0]), y0: a[1].min(b[1]), x1: a[0].max(b[0]), y1: a[1].max(b[1]) }),
+        Some(Drag::Field(a, b)) => Some(Field {
+            x0: a[0].min(b[0]),
+            y0: a[1].min(b[1]),
+            x1: a[0].max(b[0]),
+            y1: a[1].max(b[1]),
+        }),
         _ => None,
     };
     if let Some(f) = live.or(sk.field) {
@@ -647,61 +862,168 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
         let white = Stroke::new(1.5_f32, Color32::from_white_alpha(230));
         painter.rect_stroke(fr, 0.0, white);
         if f.x1 - f.x0 >= f.y1 - f.y0 {
-            painter.line_segment([Pos2::new(fr.center().x, fr.top()), Pos2::new(fr.center().x, fr.bottom())], white);
+            painter.line_segment(
+                [
+                    Pos2::new(fr.center().x, fr.top()),
+                    Pos2::new(fr.center().x, fr.bottom()),
+                ],
+                white,
+            );
         } else {
-            painter.line_segment([Pos2::new(fr.left(), fr.center().y), Pos2::new(fr.right(), fr.center().y)], white);
+            painter.line_segment(
+                [
+                    Pos2::new(fr.left(), fr.center().y),
+                    Pos2::new(fr.right(), fr.center().y),
+                ],
+                white,
+            );
         }
         painter.circle_stroke(fr.center(), fr.width().min(fr.height()) * 0.12, white);
         if app.stadium.sel == Some(SkSel::Field) {
             painter.rect_stroke(fr.expand(3.0), 0.0, Stroke::new(2.0_f32, ACCENT));
         }
-        tag(&painter, &format!("Field {:.1} × {:.1} m", f.x1 - f.x0, f.y1 - f.y0), fr.left_top() + egui::vec2(6.0, 6.0), if live.is_some() { ACCENT } else { Color32::from_rgb(0x2c, 0x6b, 0x3c) }, Align2::LEFT_TOP, 12.0);
+        tag(
+            &painter,
+            &format!("Field {:.1} × {:.1} m", f.x1 - f.x0, f.y1 - f.y0),
+            fr.left_top() + egui::vec2(6.0, 6.0),
+            if live.is_some() {
+                ACCENT
+            } else {
+                Color32::from_rgb(0x2c, 0x6b, 0x3c)
+            },
+            Align2::LEFT_TOP,
+            12.0,
+        );
     }
     for (i, t) in sm.stands.iter().enumerate() {
         let st = &sk.stands[t.ix];
         let bad = sm.warn.iter().any(|w| w.starts_with(&st.name));
         let sel = app.stadium.sel == Some(SkSel::Stand(st.id.clone()));
-        draw_stand(&painter, &cam, r, t, st, HUES[i % HUES.len()], sel, bad, app.labels, 1.0);
+        draw_stand(
+            &painter,
+            &cam,
+            r,
+            t,
+            st,
+            HUES[i % HUES.len()],
+            sel,
+            bad,
+            app.labels,
+            1.0,
+        );
     }
     if let Some((a, b)) = app.stadium.pending {
         if (b[0] - a[0]).hypot(b[1] - a[1]) > 0.5 {
             let mut tmp = sd::new_sketch_stand(&sk.rule, a, b, "New stand", "new");
             if let Some(prev) = sk.stands.last() {
-                tmp = SketchStand { id: tmp.id, name: tmp.name, a, b, flip: false, wc: 0, comp: 0, gates: Default::default(), ..prev.clone() };
+                tmp = SketchStand {
+                    id: tmp.id,
+                    name: tmp.name,
+                    a,
+                    b,
+                    flip: false,
+                    wc: 0,
+                    comp: 0,
+                    gates: Default::default(),
+                    ..prev.clone()
+                };
             }
             let p = sd::sketch_plan(&tmp, &sk.rule, None);
             let f = sd::sketch_frame(&tmp, &p, sk.field.as_ref());
-            let voms = (0..=p.blocks).filter(|q| sd::gate_on(&tmp, false, *q, p.blocks)).collect();
-            let tops = (0..=p.blocks).filter(|q| sd::gate_on(&tmp, true, *q, p.blocks)).collect();
+            let voms = (0..=p.blocks)
+                .filter(|q| sd::gate_on(&tmp, false, *q, p.blocks))
+                .collect();
+            let tops = (0..=p.blocks)
+                .filter(|q| sd::gate_on(&tmp, true, *q, p.blocks))
+                .collect();
             let poly = f.rect(0.0, -p.lateral, p.l, p.dd);
-            let label = format!("{:.1} m  ·  {} seats", p.lf.unwrap_or(0.0), sd::thousands(p.seats));
-            let t = sd::StandSummary { ix: 0, p, f, voms, tops, exits: 0, poly };
-            draw_stand(&painter, &cam, r, &t, &tmp, ACCENT, false, false, false, 0.55);
-            painter.extend(Shape::dashed_line(&[cam.w2s(r, a), cam.w2s(r, b)], Stroke::new(2.0_f32, ACCENT), 6.0, 4.0));
+            let label = format!(
+                "{:.1} m  ·  {} seats",
+                p.lf.unwrap_or(0.0),
+                sd::thousands(p.seats)
+            );
+            let t = sd::StandSummary {
+                ix: 0,
+                p,
+                f,
+                voms,
+                tops,
+                exits: 0,
+                poly,
+            };
+            draw_stand(
+                &painter, &cam, r, &t, &tmp, ACCENT, false, false, false, 0.55,
+            );
+            painter.extend(Shape::dashed_line(
+                &[cam.w2s(r, a), cam.w2s(r, b)],
+                Stroke::new(2.0_f32, ACCENT),
+                6.0,
+                4.0,
+            ));
             let m = cam.w2s(r, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
-            tag(&painter, &label, m + egui::vec2(0.0, -14.0), ACCENT, Align2::CENTER_CENTER, 12.0);
+            tag(
+                &painter,
+                &label,
+                m + egui::vec2(0.0, -14.0),
+                ACCENT,
+                Align2::CENTER_CENTER,
+                12.0,
+            );
         }
         painter.circle_filled(cam.w2s(r, a), 4.0, ACCENT);
     } else if let (Some(h), true) = (hover, matches!(tool, SkTool::Stand | SkTool::Field)) {
-        painter.circle_filled(cam.w2s(r, snap(app, r, h, &sk, None, false, None)), 3.0, ACCENT);
+        painter.circle_filled(
+            cam.w2s(r, snap(app, r, h, &sk, None, false, None)),
+            3.0,
+            ACCENT,
+        );
     }
     if let (SkTool::Gate, Some(h)) = (tool, hover) {
         if let Some((ix, kk, top, w)) = gate_at(&cam, r, &sm, h) {
-            let blocks = sm.stands.iter().find(|t| t.ix == ix).map(|t| t.p.blocks).unwrap_or(0);
+            let blocks = sm
+                .stands
+                .iter()
+                .find(|t| t.ix == ix)
+                .map(|t| t.p.blocks)
+                .unwrap_or(0);
             let on = sd::gate_on(&sk.stands[ix], top, kk, blocks);
             let col = if on { BAD } else { crate::plan::EXIT };
             let q = cam.w2s(r, w);
             painter.circle_stroke(q, 12.0, Stroke::new(2.0_f32, col));
-            tag(&painter, &format!("{} {} of aisle {}", if on { "Remove exit:" } else { "Add exit:" }, if top { "back" } else { "front" }, kk + 1), q + egui::vec2(16.0, -14.0), col, Align2::LEFT_CENTER, 12.0);
+            tag(
+                &painter,
+                &format!(
+                    "{} {} of aisle {}",
+                    if on { "Remove exit:" } else { "Add exit:" },
+                    if top { "back" } else { "front" },
+                    kk + 1
+                ),
+                q + egui::vec2(16.0, -14.0),
+                col,
+                Align2::LEFT_CENTER,
+                12.0,
+            );
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
     if sk.stands.is_empty() && sk.field.is_none() && live.is_none() {
         painter.text(r.center() + egui::vec2(0.0, -10.0), Align2::CENTER_CENTER, "Draw the field with the Field tool, then draw each stand along its edge with the Stand tool.", FontId::proportional(14.0), Color32::from_gray(110));
-        painter.text(r.center() + egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, "Or load the worked example from the panel on the right.", FontId::proportional(14.0), Color32::from_gray(110));
+        painter.text(
+            r.center() + egui::vec2(0.0, 14.0),
+            Align2::CENTER_CENTER,
+            "Or load the worked example from the panel on the right.",
+            FontId::proportional(14.0),
+            Color32::from_gray(110),
+        );
     }
     if let Some((a, b)) = app.stadium.pending {
-        painter.text(r.left_bottom() + egui::vec2(10.0, -10.0), Align2::LEFT_BOTTOM, format!("stand length {:.2} m", (b[0] - a[0]).hypot(b[1] - a[1])), FontId::monospace(12.0), Color32::from_gray(70));
+        painter.text(
+            r.left_bottom() + egui::vec2(10.0, -10.0),
+            Align2::LEFT_BOTTOM,
+            format!("stand length {:.2} m", (b[0] - a[0]).hypot(b[1] - a[1])),
+            FontId::monospace(12.0),
+            Color32::from_gray(70),
+        );
     }
 }
 
@@ -1081,13 +1403,22 @@ mod tests {
     fn frame(app: &mut App, ctx: &egui::Context, t: &mut f64, events: Vec<egui::Event>) {
         *t += 0.05;
         let _ = ctx.run(input(*t, events), |ctx| {
-            egui::SidePanel::right("side").default_width(360.0).show(ctx, |ui| panel(app, ui));
+            egui::SidePanel::right("side")
+                .default_width(360.0)
+                .show(ctx, |ui| panel(app, ui));
             gen_window(app, ctx);
-            egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| canvas(app, ui));
+            egui::CentralPanel::default()
+                .frame(egui::Frame::none())
+                .show(ctx, |ui| canvas(app, ui));
         });
     }
     fn press(p: Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+        egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
     }
     /// Drag from world point a to world point b on the canvas.
     fn drag(app: &mut App, ctx: &egui::Context, t: &mut f64, r: Rect, a: Pt, b: Pt) {
@@ -1095,7 +1426,12 @@ mod tests {
         frame(app, ctx, t, vec![egui::Event::PointerMoved(sa)]);
         frame(app, ctx, t, vec![press(sa, true)]);
         for k in 1..=4 {
-            frame(app, ctx, t, vec![egui::Event::PointerMoved(sa + (sb - sa) * (k as f32 / 4.0))]);
+            frame(
+                app,
+                ctx,
+                t,
+                vec![egui::Event::PointerMoved(sa + (sb - sa) * (k as f32 / 4.0))],
+            );
         }
         frame(app, ctx, t, vec![press(sb, false)]);
     }
@@ -1127,7 +1463,16 @@ mod tests {
         app.stadium.tool = SkTool::Field;
         drag(&mut app, &ctx, &mut t, r, [-20.0, -10.0], [20.0, 10.0]);
         let sk = sketch(&app);
-        assert_eq!(sk.field, Some(Field { x0: -20.0, y0: -10.0, x1: 20.0, y1: 10.0 }), "field as dragged");
+        assert_eq!(
+            sk.field,
+            Some(Field {
+                x0: -20.0,
+                y0: -10.0,
+                x1: 20.0,
+                y1: 10.0
+            }),
+            "field as dragged"
+        );
         let r = canvas_rect(&mut app, &ctx, &mut t);
         // a stand along the north edge, dragged
         app.stadium.tool = SkTool::Stand;
@@ -1135,20 +1480,29 @@ mod tests {
         let sk = sketch(&app);
         assert_eq!(sk.stands.len(), 1, "one stand drawn");
         assert_eq!(sk.stands[0].name, "North stand");
-        assert_eq!((sk.stands[0].a, sk.stands[0].b), ([-20.0, -10.0], [20.0, -10.0]));
+        assert_eq!(
+            (sk.stands[0].a, sk.stands[0].b),
+            ([-20.0, -10.0], [20.0, -10.0])
+        );
         // 40 m of 28-seat bays at 1.2 m aisles: 2 blocks x 20 rows x 28 = 1,120 seats (web: floor((40-1.2)/15.2) = 2)
         let sm = sd::sketch_summary(&sk, None);
         assert_eq!((sm.stands[0].p.blocks, sm.seats, sm.exits), (2, 1120, 5));
         let r = canvas_rect(&mut app, &ctx, &mut t);
         // a second stand by two clicks, on the south edge: named for its side, seats away from the field
-        let (a, b) = (app.stadium.cam.w2s(r, [20.0, 10.0]), app.stadium.cam.w2s(r, [-20.0, 10.0]));
+        let (a, b) = (
+            app.stadium.cam.w2s(r, [20.0, 10.0]),
+            app.stadium.cam.w2s(r, [-20.0, 10.0]),
+        );
         click(&mut app, &ctx, &mut t, a);
         click(&mut app, &ctx, &mut t, b);
         let sk = sketch(&app);
         assert_eq!(sk.stands.len(), 2, "second stand by two clicks");
         assert_eq!(sk.stands[1].name, "South stand");
         let sm = sd::sketch_summary(&sk, None);
-        assert!(sm.stands[1].f.v[1] > 0.99, "south stand's seats go south, away from the field");
+        assert!(
+            sm.stands[1].f.v[1] > 0.99,
+            "south stand's seats go south, away from the field"
+        );
         assert!(sm.warn.is_empty(), "{:?}", sm.warn);
         let r = canvas_rect(&mut app, &ctx, &mut t);
         // gate tool: click the back of the first aisle of the north stand adds an exit there
@@ -1172,11 +1526,24 @@ mod tests {
         // build: rooms, doors, exits and seat rows replace the sample building; the sketch stays in the project
         let undo_depth = app.undo.len();
         build(&mut app, &ctx, false);
-        assert_eq!(app.model.rooms.len(), 1 + 3 + 2, "front gangway, 3 aisles, 2 blocks");
+        assert_eq!(
+            app.model.rooms.len(),
+            1 + 3 + 2,
+            "front gangway, 3 aisles, 2 blocks"
+        );
         assert_eq!(app.model.obstacles.len(), 40, "20 seat rows in each block");
-        assert_eq!(app.model.rooms.iter().map(es_core::loads::room_load).sum::<u32>(), 1120);
+        assert_eq!(
+            app.model
+                .rooms
+                .iter()
+                .map(es_core::loads::room_load)
+                .sum::<u32>(),
+            1120
+        );
         assert_eq!(app.model.exits.len(), 6);
-        assert!(sd::sketch_of(&app.model).is_some() && app.view == View::View3d && !app.stadium.dirty);
+        assert!(
+            sd::sketch_of(&app.model).is_some() && app.view == View::View3d && !app.stadium.dirty
+        );
         // the 3D view draws the raked stand
         let _ = ctx.run(input(t + 0.1, vec![]), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| crate::view3d::ui(&mut app, ui));
@@ -1203,20 +1570,44 @@ mod tests {
         frame(&mut app, &ctx, &mut t, vec![]);
         assert_eq!(sd::sketch_summary(&sketch(&app), None).seats, 5040);
         build(&mut app, &ctx, false);
-        assert_eq!(app.model.rooms.iter().map(es_core::loads::room_load).sum::<u32>(), 5060);
+        assert_eq!(
+            app.model
+                .rooms
+                .iter()
+                .map(es_core::loads::room_load)
+                .sum::<u32>(),
+            5060
+        );
         assert_eq!(app.model.name, "Stadium sketch: 5,040 seats, 4 stands");
         load_generated_example(&mut app, &ctx);
         app.stadium.show_gen = true;
         frame(&mut app, &ctx, &mut t, vec![]);
         assert_eq!(app.model.name, "Stadium: 10,080 seats, 2 stands");
-        assert_eq!(app.model.rooms.iter().map(es_core::loads::room_load).sum::<u32>(), 10120);
+        assert_eq!(
+            app.model
+                .rooms
+                .iter()
+                .map(es_core::loads::room_load)
+                .sum::<u32>(),
+            10120
+        );
         // one small stand, as in crates/engines/tests/data/stadium/sketch_small_run.json
-        let mut st = sd::new_sketch_stand("FIFA", [-20.0, -10.0], [20.0, -10.0], "North stand", "s1");
+        let mut st =
+            sd::new_sketch_stand("FIFA", [-20.0, -10.0], [20.0, -10.0], "North stand", "s1");
         st.rows = 10;
         st.n = 20;
         st.wc = 2;
         st.comp = 2;
-        let sk = Sketch { rule: "FIFA".into(), field: Some(Field { x0: -20.0, y0: -10.0, x1: 20.0, y1: 10.0 }), stands: vec![st] };
+        let sk = Sketch {
+            rule: "FIFA".into(),
+            field: Some(Field {
+                x0: -20.0,
+                y0: -10.0,
+                x1: 20.0,
+                y1: 10.0,
+            }),
+            stands: vec![st],
+        };
         let mut app = App::with_model(Model::from_json(crate::app::SAMPLE).unwrap(), "Sample");
         app.view = View::Stadium;
         commit(&mut app, &sk, true);
@@ -1227,7 +1618,14 @@ mod tests {
         }
         let s = rs.sim.summary();
         assert_eq!((s.total, s.out), (604, 604));
-        assert!(es_engines::seated::plain(&app.model), "a stadium built over the sample building is a plain model");
-        assert!((s.time - 294.35).abs() < 0.05, "seated run {} s vs web 294.35 s", s.time);
+        assert!(
+            es_engines::seated::plain(&app.model),
+            "a stadium built over the sample building is a plain model"
+        );
+        assert!(
+            (s.time - 294.35).abs() < 0.05,
+            "seated run {} s vs web 294.35 s",
+            s.time
+        );
     }
 }

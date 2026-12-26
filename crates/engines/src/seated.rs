@@ -13,9 +13,42 @@ use serde_json::Value;
 
 pub const NOT_SEATED: &str = "People did not start at their seats: this project uses optional features (behaviours, placed people, alarms, smoke, timetabled doors or similar) and the Windows app can seat people only in a plain stadium model. The web app seats them; the time here is likely to be shorter.";
 
-const TOP: [&str; 14] = ["name", "floors", "rooms", "doors", "exits", "links", "obstacles", "profiles", "params", "v", "code", "ratio", "scaleKnown", "sketch"];
-const ROOM: [&str; 15] = ["id", "floor", "name", "pts", "usage", "factor", "over_ride", "seating", "speedMod", "capacity", "profile", "mix", "rake", "stadium", "seatXY"];
-const OPENING: [&str; 9] = ["id", "floor", "name", "a", "b", "flow", "oneway", "wait", "rowEnds"];
+const TOP: [&str; 14] = [
+    "name",
+    "floors",
+    "rooms",
+    "doors",
+    "exits",
+    "links",
+    "obstacles",
+    "profiles",
+    "params",
+    "v",
+    "code",
+    "ratio",
+    "scaleKnown",
+    "sketch",
+];
+const ROOM: [&str; 15] = [
+    "id",
+    "floor",
+    "name",
+    "pts",
+    "usage",
+    "factor",
+    "over_ride",
+    "seating",
+    "speedMod",
+    "capacity",
+    "profile",
+    "mix",
+    "rake",
+    "stadium",
+    "seatXY",
+];
+const OPENING: [&str; 9] = [
+    "id", "floor", "name", "a", "b", "flow", "oneway", "wait", "rowEnds",
+];
 
 fn empty(v: &Value) -> bool {
     match v {
@@ -28,15 +61,23 @@ fn empty(v: &Value) -> bool {
     }
 }
 fn only(v: &Value, known: &[&str]) -> bool {
-    v.as_object().is_some_and(|o| o.iter().all(|(k, x)| known.contains(&k.as_str()) || empty(x)))
+    v.as_object().is_some_and(|o| {
+        o.iter()
+            .all(|(k, x)| known.contains(&k.as_str()) || empty(x))
+    })
 }
 fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
-    v.get(k).and_then(|x| x.as_array()).map(|a| a.as_slice()).unwrap_or(&[])
+    v.get(k)
+        .and_then(|x| x.as_array())
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
 }
 
 /// True when nothing in the model can switch on an optional feature of the engine.
 pub fn plain(m: &Model) -> bool {
-    let Ok(v) = serde_json::to_value(m) else { return false };
+    let Ok(v) = serde_json::to_value(m) else {
+        return false;
+    };
     only(&v, &TOP)
         && v.get("links").map(empty).unwrap_or(true)
         && list(&v, "rooms").iter().all(|r| only(r, &ROOM))
@@ -44,7 +85,9 @@ pub fn plain(m: &Model) -> bool {
         && list(&v, "exits").iter().all(|d| only(d, &OPENING))
         && list(&v, "profiles").iter().all(|p| {
             let s = |k: &str| p.get(k).map(empty).unwrap_or(true);
-            s("behaviour") && s("assist") && p.get("group").and_then(|g| g.as_f64()).unwrap_or(1.0) <= 1.0
+            s("behaviour")
+                && s("assist")
+                && p.get("group").and_then(|g| g.as_f64()).unwrap_or(1.0) <= 1.0
         })
 }
 
@@ -85,11 +128,24 @@ pub fn start(m: &Model) -> Result<(Sim, bool), String> {
     }
     let loads: Vec<u32> = g.rooms.iter().map(|r| r.load).collect();
     let fi = |id: &str| m.floor_index(id).unwrap_or(0);
-    let seed = m.params.extra.get("seed").and_then(|s| s.as_f64()).unwrap_or(1.0) as u32;
+    let seed = m
+        .params
+        .extra
+        .get("seed")
+        .and_then(|s| s.as_f64())
+        .unwrap_or(1.0) as u32;
     let mut pick = Pick(seed ^ 0x5EA7);
     let positions = stadium::seat_positions(&m.rooms, &loads, &fi, &mut || pick.next());
-    let profiles: Vec<Value> = m.profiles.iter().map(|p| serde_json::to_value(p).unwrap_or(Value::Null)).collect();
-    let opts = Opts { ext: None, positions: Some(positions), profiles: None };
+    let profiles: Vec<Value> = m
+        .profiles
+        .iter()
+        .map(|p| serde_json::to_value(p).unwrap_or(Value::Null))
+        .collect();
+    let opts = Opts {
+        ext: None,
+        positions: Some(positions),
+        profiles: None,
+    };
     Ok((Sim::new(g, &profiles, &loads, &opts), true))
 }
 

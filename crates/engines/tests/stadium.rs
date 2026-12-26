@@ -5,17 +5,41 @@ use es_engines::{agents, seated};
 
 fn project() -> (Model, serde_json::Value) {
     let d = format!("{}/tests/data/stadium", env!("CARGO_MANIFEST_DIR"));
-    let m = Model::from_json(&std::fs::read_to_string(format!("{d}/sketch_small_run.json")).unwrap()).unwrap();
-    let e = serde_json::from_str(&std::fs::read_to_string(format!("{d}/sketch_small_run_expected.json")).unwrap()).unwrap();
+    let m =
+        Model::from_json(&std::fs::read_to_string(format!("{d}/sketch_small_run.json")).unwrap())
+            .unwrap();
+    let e = serde_json::from_str(
+        &std::fs::read_to_string(format!("{d}/sketch_small_run_expected.json")).unwrap(),
+    )
+    .unwrap();
     (m, e)
 }
 fn check(s: &agents::Sim, w: &serde_json::Value, what: &str) {
     let r = s.summary();
     let n = |k: &str| w[k].as_f64().unwrap();
-    assert_eq!((r.total as f64, r.out as f64), (n("total"), n("out")), "{what}: people");
-    assert!((r.time - n("time")).abs() < 0.05, "{what}: time {} vs web {}", r.time, n("time"));
-    assert!((r.avg_time - n("avgTime")).abs() < 0.05, "{what}: average {} vs web {}", r.avg_time, n("avgTime"));
-    assert!((r.max_travel - n("maxTravel")).abs() < 0.05, "{what}: travel {} vs web {}", r.max_travel, n("maxTravel"));
+    assert_eq!(
+        (r.total as f64, r.out as f64),
+        (n("total"), n("out")),
+        "{what}: people"
+    );
+    assert!(
+        (r.time - n("time")).abs() < 0.05,
+        "{what}: time {} vs web {}",
+        r.time,
+        n("time")
+    );
+    assert!(
+        (r.avg_time - n("avgTime")).abs() < 0.05,
+        "{what}: average {} vs web {}",
+        r.avg_time,
+        n("avgTime")
+    );
+    assert!(
+        (r.max_travel - n("maxTravel")).abs() < 0.05,
+        "{what}: travel {} vs web {}",
+        r.max_travel,
+        n("maxTravel")
+    );
 }
 
 /// Everyone starts at a seat, as in the web app: the same time, average time and longest walk (294.4 s).
@@ -45,7 +69,14 @@ fn stadium_with_features_is_started_by_the_engine_and_warns() {
     assert!(!used);
     assert!(s.warnings.iter().any(|w| w == seated::NOT_SEATED));
     // and a building with no seat blocks goes straight to the engine, no warning
-    let b = Model::from_json(&std::fs::read_to_string(format!("{}/tests/data/sample.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+    let b = Model::from_json(
+        &std::fs::read_to_string(format!(
+            "{}/tests/data/sample.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
     let (s, used) = seated::start(&b).unwrap();
     assert!(!used && !s.warnings.iter().any(|w| w == seated::NOT_SEATED));
 }

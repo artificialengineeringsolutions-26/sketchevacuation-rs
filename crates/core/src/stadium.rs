@@ -99,7 +99,13 @@ pub fn js_round(x: f64) -> f64 {
 /// JavaScript's `toFixed(d)`: the exact decimal value, halves rounded away from zero.
 pub fn to_fixed(x: f64, d: usize) -> String {
     if !x.is_finite() {
-        return if x.is_nan() { "NaN".into() } else if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if x.is_nan() {
+            "NaN".into()
+        } else if x > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     let neg = x < 0.0;
     let s = format!("{:.60}", x.abs());
@@ -342,14 +348,27 @@ pub fn plan(o: &Options) -> Plan {
     }
     if let Some(p2) = rule.per_two {
         if n > p2 as f64 {
-            warn.push(format!("{} seats between aisles is more than the {} in {}.", js_num(n), p2, rule.name));
+            warn.push(format!(
+                "{} seats between aisles is more than the {} in {}.",
+                js_num(n),
+                p2,
+                rule.name
+            ));
         }
     }
     if o.seat_w + 1e-9 < rule.seat_w {
-        warn.push(format!("Seat width {} mm is under {} mm.", mm(o.seat_w), mm(rule.seat_w)));
+        warn.push(format!(
+            "Seat width {} mm is under {} mm.",
+            mm(o.seat_w),
+            mm(rule.seat_w)
+        ));
     }
     if o.row_d + 1e-9 < rule.row_d {
-        warn.push(format!("Row depth {} mm is under {} mm.", mm(o.row_d), mm(rule.row_d)));
+        warn.push(format!(
+            "Row depth {} mm is under {} mm.",
+            mm(o.row_d),
+            mm(rule.row_d)
+        ));
     }
     // rake and aisle steps
     let riser = or(o.riser, 0.0).max(0.0);
@@ -362,7 +381,11 @@ pub fn plan(o: &Options) -> Plan {
         warn.push(format!("The rake is {}°, steeper than the 34° limit for tiered seating (NCC 2022 VIC Part I5).", to_fixed(slope, 1)));
     }
     let (step_rise, step_go) = (riser / steps, d / steps);
-    let frac = if riser > 0.0 { sfpe::terrain_fraction("stair", step_rise, step_go) } else { 1.0 };
+    let frac = if riser > 0.0 {
+        sfpe::terrain_fraction("stair", step_rise, step_go)
+    } else {
+        1.0
+    };
     let aisle_cap = (aisle * FLOW_STEP * flow_min).floor();
     if served > aisle_cap {
         warn.push(format!(
@@ -436,18 +459,32 @@ pub struct Frame {
 }
 impl Frame {
     pub fn at(&self, u: f64, v: f64) -> Pt {
-        [self.o[0] + self.u[0] * u + self.v[0] * v, self.o[1] + self.u[1] * u + self.v[1] * v]
+        [
+            self.o[0] + self.u[0] * u + self.v[0] * v,
+            self.o[1] + self.u[1] * u + self.v[1] * v,
+        ]
     }
     /// Corners of the rectangle (u0, v0)-(u1, v1).
     pub fn rect(&self, u0: f64, v0: f64, u1: f64, v1: f64) -> Vec<Pt> {
-        vec![self.at(u0, v0), self.at(u1, v0), self.at(u1, v1), self.at(u0, v1)]
+        vec![
+            self.at(u0, v0),
+            self.at(u1, v0),
+            self.at(u1, v1),
+            self.at(u0, v1),
+        ]
     }
 }
 
 /// Stand frames round the field for the generator.
 pub fn frames(p: &Plan) -> Vec<Frame> {
     let (hl, hw, g, l) = (p.field_l / 2.0, p.field_w / 2.0, p.lateral, p.l);
-    let f = |name: &str, o: Pt, u: Pt, v: Pt| Frame { name: name.into(), tag: None, o, u, v };
+    let f = |name: &str, o: Pt, u: Pt, v: Pt| Frame {
+        name: name.into(),
+        tag: None,
+        o,
+        u,
+        v,
+    };
     let all = vec![
         f("North stand", [-l / 2.0, hw + g], [1.0, 0.0], [0.0, 1.0]),
         f("South stand", [l / 2.0, -hw - g], [-1.0, 0.0], [0.0, -1.0]),
@@ -491,16 +528,28 @@ pub struct StandExtras {
 }
 
 fn is_wheelchair(q: &Profile) -> bool {
-    q.extra.get("figure").and_then(|v| v.as_str()) == Some("wheelchair") || q.name.to_lowercase().contains("wheelchair")
+    q.extra.get("figure").and_then(|v| v.as_str()) == Some("wheelchair")
+        || q.name.to_lowercase().contains("wheelchair")
 }
 
 /// Rooms, doors, exits and seat rows of the generated stadium.
-pub fn geometry(p: &Plan, o: &Options, uid: &mut dyn FnMut() -> String, floor: &str, profiles: &[Profile]) -> Built {
+pub fn geometry(
+    p: &Plan,
+    o: &Options,
+    uid: &mut dyn FnMut() -> String,
+    floor: &str,
+    profiles: &[Profile],
+) -> Built {
     let mut out = Built::default();
-    let (wc, comp) = (or(o.wc, 0.0).max(0.0) as usize, or(o.comp, 0.0).max(0.0) as usize);
+    let (wc, comp) = (
+        or(o.wc, 0.0).max(0.0) as usize,
+        or(o.comp, 0.0).max(0.0) as usize,
+    );
     for (si, f) in frames(p).iter().enumerate() {
         let share = |t: usize| t / p.s + usize::from(si < t % p.s);
-        let voms: Vec<usize> = (0..=p.blocks).filter(|k| k % p.vom_every == 0 || *k == p.blocks).collect();
+        let voms: Vec<usize> = (0..=p.blocks)
+            .filter(|k| k % p.vom_every == 0 || *k == p.blocks)
+            .collect();
         let x = StandExtras {
             wc: share(wc) as u32,
             comp: share(comp) as u32,
@@ -536,11 +585,15 @@ pub fn stand(
         let q = f.at(u, v);
         [fixed(q[0], 4), fixed(q[1], 4)]
     };
-    let rect = |u0: f64, v0: f64, u1: f64, v1: f64| vec![at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+    let rect =
+        |u0: f64, v0: f64, u1: f64, v1: f64| vec![at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
     let main = profiles.first().map(|q| q.id.clone()).unwrap_or_default();
     let wcp = profiles.iter().find(|q| is_wheelchair(q));
     let rake = |step: bool| json!({ "step": step, "o": f.o, "v": f.v, "d": p.d, "r": p.riser, "c": p.clear });
-    let tag = f.tag.clone().unwrap_or_else(|| f.name.split(' ').next().unwrap_or("").to_string());
+    let tag = f
+        .tag
+        .clone()
+        .unwrap_or_else(|| f.name.split(' ').next().unwrap_or("").to_string());
     let room = |id: String, name: String, pts: Vec<Pt>| Room {
         id,
         floor: floor.into(),
@@ -564,7 +617,11 @@ pub fn stand(
     let attend = x.attend;
     let flow_min = or(x.flow_min, FLOW_MINUTES);
     // wheelchair spaces and their companion seats are on the level front gangway, not in the seat rows
-    let mut gang = room(uid(), format!("{} front gangway", f.name), rect(0.0, -p.lateral, p.l, 0.0));
+    let mut gang = room(
+        uid(),
+        format!("{} front gangway", f.name),
+        rect(0.0, -p.lateral, p.l, 0.0),
+    );
     if wcs + cps > 0.0 {
         gang.usage = "Stadium: fixed seats".into();
         gang.seating = Some(Seating {
@@ -585,18 +642,32 @@ pub fn stand(
             gang.extra.insert("mix".into(), mix);
         }
     }
-    let mut ids = StandIds { name: f.name.clone(), gang: gang.id.clone(), ..Default::default() };
+    let mut ids = StandIds {
+        name: f.name.clone(),
+        gang: gang.id.clone(),
+        ..Default::default()
+    };
     out.rooms.push(gang);
     let (n, blocks) = (p.n as f64, p.blocks);
     for k in 0..=blocks {
         let u0 = k as f64 * (n * p.w + p.aisle);
-        let mut a = room(uid(), format!("{} aisle {}", f.name, k + 1), rect(u0, 0.0, u0 + p.aisle, p.dd));
+        let mut a = room(
+            uid(),
+            format!("{} aisle {}", f.name, k + 1),
+            rect(u0, 0.0, u0 + p.aisle, p.dd),
+        );
         a.extra.insert("speedMod".into(), json!(fixed(p.frac, 4)));
         a.extra.insert("rake".into(), rake(false));
         a.extra.insert("stadium".into(), json!("aisle"));
         ids.aisles.push(a.id.clone());
         out.rooms.push(a);
-        out.doors.push(opening(uid(), "", at(u0 + 0.05, 0.0), at(u0 + p.aisle - 0.05, 0.0), json!({ "flow": 0, "oneway": 0, "wait": 0 })));
+        out.doors.push(opening(
+            uid(),
+            "",
+            at(u0 + 0.05, 0.0),
+            at(u0 + p.aisle - 0.05, 0.0),
+            json!({ "flow": 0, "oneway": 0, "wait": 0 }),
+        ));
         if x.voms.contains(&k) {
             out.exits.push(opening(
                 uid(),
@@ -620,8 +691,14 @@ pub fn stand(
         }
         let b0 = u0 + p.aisle;
         let b1 = b0 + n * p.w;
-        let letter = char::from_u32(65 + k as u32).map(String::from).unwrap_or_default();
-        let mut blk = room(uid(), format!("{} block {}", f.name, letter), rect(b0, 0.0, b1, p.dd));
+        let letter = char::from_u32(65 + k as u32)
+            .map(String::from)
+            .unwrap_or_default();
+        let mut blk = room(
+            uid(),
+            format!("{} block {}", f.name, letter),
+            rect(b0, 0.0, b1, p.dd),
+        );
         blk.usage = "Stadium: fixed seats in rows".into();
         blk.seating = Some(Seating {
             kind: "rows".into(),
@@ -636,8 +713,20 @@ pub fn stand(
         ids.blocks.push(blk.id.clone());
         out.rooms.push(blk);
         let row_ends = json!({ "flow": 0, "oneway": 0, "wait": 0, "rowEnds": true });
-        out.doors.push(opening(uid(), "", at(b0, 0.05), at(b0, p.dd - 0.05), row_ends.clone()));
-        out.doors.push(opening(uid(), "", at(b1, 0.05), at(b1, p.dd - 0.05), row_ends));
+        out.doors.push(opening(
+            uid(),
+            "",
+            at(b0, 0.05),
+            at(b0, p.dd - 0.05),
+            row_ends.clone(),
+        ));
+        out.doors.push(opening(
+            uid(),
+            "",
+            at(b1, 0.05),
+            at(b1, p.dd - 0.05),
+            row_ends,
+        ));
         // The engine also blocks half a 0.2 m cell along every obstacle face, so each seat row is drawn that much
         // thinner front and back: the walkable clearway in the model then equals the clearway entered. The front
         // row loses another 0.1 m to the wall along the front of the block, so its seats start 0.1 m further back.
@@ -647,7 +736,12 @@ pub fn stand(
             out.obstacles.push(Obstacle {
                 id: uid(),
                 floor: floor.into(),
-                pts: rect(b0, rf * p.d + p.clear + inset + if r > 0 { 0.0 } else { 0.1 }, b1, (rf + 1.0) * p.d - inset),
+                pts: rect(
+                    b0,
+                    rf * p.d + p.clear + inset + if r > 0 { 0.0 } else { 0.1 },
+                    b1,
+                    (rf + 1.0) * p.d - inset,
+                ),
                 kind: None,
                 h: Some(0.45),
                 extra: obj(json!({ "z0": rf * p.riser, "seatRow": true })),
@@ -656,8 +750,20 @@ pub fn stand(
     }
     // the two ends of the front gangway are exits too
     if x.ends {
-        out.exits.push(opening(uid(), &format!("{tag} gangway end 1"), at(0.0, -p.lateral + 0.05), at(0.0, -0.05), json!({ "flow": 0 })));
-        out.exits.push(opening(uid(), &format!("{tag} gangway end 2"), at(p.l, -p.lateral + 0.05), at(p.l, -0.05), json!({ "flow": 0 })));
+        out.exits.push(opening(
+            uid(),
+            &format!("{tag} gangway end 1"),
+            at(0.0, -p.lateral + 0.05),
+            at(0.0, -0.05),
+            json!({ "flow": 0 }),
+        ));
+        out.exits.push(opening(
+            uid(),
+            &format!("{tag} gangway end 2"),
+            at(p.l, -p.lateral + 0.05),
+            at(p.l, -0.05),
+            json!({ "flow": 0 }),
+        ));
     }
     out.stands.push(ids.clone());
     ids
@@ -712,7 +818,11 @@ pub struct Sketch {
 }
 impl Default for Sketch {
     fn default() -> Self {
-        Sketch { rule: "FIFA".into(), field: None, stands: vec![] }
+        Sketch {
+            rule: "FIFA".into(),
+            field: None,
+            stands: vec![],
+        }
     }
 }
 
@@ -720,7 +830,11 @@ pub fn new_sketch_stand(rule_key: &str, a: Pt, b: Pt, name: &str, id: &str) -> S
     let r = rule_or_fifa(rule_key);
     SketchStand {
         id: id.into(),
-        name: if name.is_empty() { "Stand".into() } else { name.into() },
+        name: if name.is_empty() {
+            "Stand".into()
+        } else {
+            name.into()
+        },
         a,
         b,
         flip: false,
@@ -817,7 +931,12 @@ pub fn clean_sketch(k: Option<&Value>) -> Option<Sketch> {
     let field = k.get("field").and_then(|fv| fv.as_object()).and_then(|fv| {
         let g = |q: &str| fv.get(q).map(to_num).filter(|x| x.is_finite());
         let (x0, y0, x1, y1) = (g("x0")?, g("y0")?, g("x1")?, g("y1")?);
-        Some(Field { x0: x0.min(x1), y0: y0.min(y1), x1: x0.max(x1), y1: y0.max(y1) })
+        Some(Field {
+            x0: x0.min(x1),
+            y0: y0.min(y1),
+            x1: x0.max(x1),
+            y1: y0.max(y1),
+        })
     });
     let empty = vec![];
     let list = k.get("stands").and_then(|v| v.as_array()).unwrap_or(&empty);
@@ -829,8 +948,14 @@ pub fn clean_sketch(k: Option<&Value>) -> Option<Sketch> {
         .map(|(i, s)| {
             let gates = s.get("gates");
             SketchStand {
-                id: js_string(s.get("id"), format!("s{i}")).chars().take(20).collect(),
-                name: js_string(s.get("name"), format!("Stand {}", i + 1)).chars().take(30).collect(),
+                id: js_string(s.get("id"), format!("s{i}"))
+                    .chars()
+                    .take(20)
+                    .collect(),
+                name: js_string(s.get("name"), format!("Stand {}", i + 1))
+                    .chars()
+                    .take(30)
+                    .collect(),
                 a: pt(s.get("a")).unwrap_or_default(),
                 b: pt(s.get("b")).unwrap_or_default(),
                 flip: truthy(s.get("flip")),
@@ -847,12 +972,23 @@ pub fn clean_sketch(k: Option<&Value>) -> Option<Sketch> {
                 vom: js_round(f(s.get("vom"), 0.0, 20.0, 1.0)) as u32,
                 top: truthy(s.get("top")),
                 ends: s.get("ends") != Some(&Value::Bool(false)),
-                gates: Gates { vom: flags(gates.and_then(|g| g.get("vom"))), top: flags(gates.and_then(|g| g.get("top"))) },
+                gates: Gates {
+                    vom: flags(gates.and_then(|g| g.get("vom"))),
+                    top: flags(gates.and_then(|g| g.get("top"))),
+                },
             }
         })
         .collect();
-    let rk = k.get("rule").and_then(|v| v.as_str()).filter(|r| rule(r).is_some()).unwrap_or("FIFA");
-    Some(Sketch { rule: rk.into(), field, stands })
+    let rk = k
+        .get("rule")
+        .and_then(|v| v.as_str())
+        .filter(|r| rule(r).is_some())
+        .unwrap_or("FIFA");
+    Some(Sketch {
+        rule: rk.into(),
+        field,
+        stands,
+    })
 }
 
 /// The sketch as the web app writes it in a project.
@@ -928,8 +1064,17 @@ pub fn sketch_frame(st: &SketchStand, p: &Plan, field: Option<&Field>) -> Frame 
         v = [-v[0], -v[1]];
     }
     let off = (l - p.l) / 2.0;
-    let o = [st.a[0] + u[0] * off + v[0] * p.lateral, st.a[1] + u[1] * off + v[1] * p.lateral];
-    Frame { name: st.name.clone(), tag: Some(st.name.clone()), o, u, v }
+    let o = [
+        st.a[0] + u[0] * off + v[0] * p.lateral,
+        st.a[1] + u[1] * off + v[1] * p.lateral,
+    ];
+    Frame {
+        name: st.name.clone(),
+        tag: Some(st.name.clone()),
+        o,
+        u,
+        v,
+    }
 }
 
 /// Is there an exit at the front ("vom") or back ("top") of aisle `k`?
@@ -956,10 +1101,11 @@ pub fn overlap(a: &[Pt], b: &[Pt]) -> bool {
                 l = 1.0;
             }
             let pr = |poly: &[Pt]| {
-                poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
-                    let s = (t[0] * n[0] + t[1] * n[1]) / l;
-                    (lo.min(s), hi.max(s))
-                })
+                poly.iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
+                        let s = (t[0] * n[0] + t[1] * n[1]) / l;
+                        (lo.min(s), hi.max(s))
+                    })
             };
             let (pa, pb) = (pr(a), pr(b));
             if pa.1 <= pb.0 + 0.05 || pb.1 <= pa.0 + 0.05 {
@@ -999,8 +1145,12 @@ pub fn sketch_summary(sk: &Sketch, flow_min: Option<f64>) -> Summary {
     for (ix, st) in sk.stands.iter().enumerate() {
         let p = sketch_plan(st, &sk.rule, flow_min);
         let f = sketch_frame(st, &p, sk.field.as_ref());
-        let voms: Vec<usize> = (0..=p.blocks).filter(|k| gate_on(st, false, *k, p.blocks)).collect();
-        let tops: Vec<usize> = (0..=p.blocks).filter(|k| gate_on(st, true, *k, p.blocks)).collect();
+        let voms: Vec<usize> = (0..=p.blocks)
+            .filter(|k| gate_on(st, false, *k, p.blocks))
+            .collect();
+        let tops: Vec<usize> = (0..=p.blocks)
+            .filter(|k| gate_on(st, true, *k, p.blocks))
+            .collect();
         let exits = voms.len() + tops.len() + if st.ends { 2 } else { 0 };
         let poly = f.rect(0.0, -p.lateral, p.l, p.dd);
         out.seats += p.seats;
@@ -1008,19 +1158,33 @@ pub fn sketch_summary(sk: &Sketch, flow_min: Option<f64>) -> Summary {
         out.comp += st.comp as u64;
         out.exits += exits;
         if exits == 0 {
-            out.warn.push(format!("{} has no exits: add gates with the Gate tool or tick exits in its properties.", st.name));
+            out.warn.push(format!(
+                "{} has no exits: add gates with the Gate tool or tick exits in its properties.",
+                st.name
+            ));
         }
         for t in &p.warn {
             out.warn.push(format!("{}: {}", st.name, t));
         }
-        out.stands.push(StandSummary { ix, p, f, voms, tops, exits, poly });
+        out.stands.push(StandSummary {
+            ix,
+            p,
+            f,
+            voms,
+            tops,
+            exits,
+            poly,
+        });
     }
     let s = &out.stands;
     let mut more = vec![];
     for i in 0..s.len() {
         for j in i + 1..s.len() {
             if overlap(&s[i].poly, &s[j].poly) {
-                more.push(format!("{} overlaps {}.", sk.stands[s[i].ix].name, sk.stands[s[j].ix].name));
+                more.push(format!(
+                    "{} overlaps {}.",
+                    sk.stands[s[i].ix].name, sk.stands[s[j].ix].name
+                ));
             }
         }
     }
@@ -1085,7 +1249,15 @@ fn rake_of(room: &Room) -> Option<Rake> {
     if !(d > 0.0) {
         return None;
     }
-    Some(Rake { o: pt("o")?, v: pt("v")?, d, r: n("r"), c: n("c"), z0: n("z0"), step: k.get("step").and_then(|v| v.as_bool()).unwrap_or(false) })
+    Some(Rake {
+        o: pt("o")?,
+        v: pt("v")?,
+        d,
+        r: n("r"),
+        c: n("c"),
+        z0: n("z0"),
+        step: k.get("step").and_then(|v| v.as_bool()).unwrap_or(false),
+    })
 }
 /// Does the room have a rake (a raked aisle or seat block)?
 pub fn has_rake(room: &Room) -> bool {
@@ -1099,13 +1271,20 @@ pub fn rake_z(room: &Room, x: f64, y: f64) -> f64 {
     if v <= 0.0 {
         return k.z0;
     }
-    k.z0 + if k.step { (v / k.d + 1e-6).floor() * k.r } else { v / k.d * k.r }
+    k.z0 + if k.step {
+        (v / k.d + 1e-6).floor() * k.r
+    } else {
+        v / k.d * k.r
+    }
 }
 
 /// Is the room a seat block (people start at seats)?
 pub fn is_seat_block(r: &Room) -> bool {
     r.extra.get("stadium").and_then(|v| v.as_str()) == Some("block")
-        || r.extra.get("seatXY").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty())
+        || r.extra
+            .get("seatXY")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty())
 }
 
 /// One start position per person: in the clearway in front of each seat of every seat block, in room order, so it
@@ -1136,17 +1315,32 @@ pub fn seat_positions(
             }
         };
         // a room imported from a model carries its real seat positions
-        if let Some(xy) = r.extra.get("seatXY").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        if let Some(xy) = r
+            .extra
+            .get("seatXY")
+            .and_then(|v| v.as_array())
+            .filter(|a| !a.is_empty())
+        {
             let list = xy
                 .iter()
-                .map(|p| [p.get(0).and_then(|v| v.as_f64()).unwrap_or(0.0), p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0), fi])
+                .map(|p| {
+                    [
+                        p.get(0).and_then(|v| v.as_f64()).unwrap_or(0.0),
+                        p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0),
+                        fi,
+                    ]
+                })
                 .collect();
             take(list, &mut out);
             continue;
         }
         let k = rake_of(r);
         let q = r.seating.as_ref();
-        let num = |key: &str| q.and_then(|s| s.v.get(key)).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let num = |key: &str| {
+            q.and_then(|s| s.v.get(key))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+        };
         let (per_row, rows) = (num("perRow"), num("rows"));
         let block = r.extra.get("stadium").and_then(|v| v.as_str()) == Some("block");
         let (true, Some(k), true) = (block, k, per_row > 0.0 && rows > 0.0) else {
@@ -1171,7 +1365,11 @@ pub fn seat_positions(
             for j in 0..n {
                 let uu = u0 + (j as f64 + 0.5) * w;
                 let vv = row * k.d + c / 2.0 + if row > 0.0 { 0.0 } else { 0.05 };
-                seats.push([k.o[0] + ux * uu + k.v[0] * vv, k.o[1] + uy * uu + k.v[1] * vv, fi]);
+                seats.push([
+                    k.o[0] + ux * uu + k.v[0] * vv,
+                    k.o[1] + uy * uu + k.v[1] * vv,
+                    fi,
+                ]);
             }
             row += 1.0;
         }
@@ -1228,8 +1426,22 @@ pub fn build_generated(m: &mut Model, o: &Options, uid: &mut dyn FnMut() -> Stri
     let fid = m.floors.first().map(|f| f.id.clone()).unwrap_or_default();
     add_wheelchair_profile(m, or(o.wc, 0.0).max(0.0) as u64);
     let g = geometry(&p, o, uid, &fid, &m.profiles);
-    replace(m, g, false, if o.mode == "steering" { "steering" } else { "sfpe" });
-    m.name = format!("Stadium: {} seats, {} stand{}", thousands(p.seats), p.s, plural(p.s));
+    replace(
+        m,
+        g,
+        false,
+        if o.mode == "steering" {
+            "steering"
+        } else {
+            "sfpe"
+        },
+    );
+    m.name = format!(
+        "Stadium: {} seats, {} stand{}",
+        thousands(p.seats),
+        p.s,
+        plural(p.s)
+    );
     p
 }
 
@@ -1241,7 +1453,12 @@ pub fn build_from_sketch(m: &mut Model, sk: &Sketch, uid: &mut dyn FnMut() -> St
     let (g, sm) = sketch_geometry(sk, uid, &fid, &m.profiles, 100.0, None);
     replace(m, g, false, "sfpe");
     m.extra.insert("sketch".into(), sketch_value(sk));
-    m.name = format!("Stadium sketch: {} seats, {} stand{}", thousands(sm.seats), sm.stands.len(), plural(sm.stands.len()));
+    m.name = format!(
+        "Stadium sketch: {} seats, {} stand{}",
+        thousands(sm.seats),
+        sm.stands.len(),
+        plural(sm.stands.len())
+    );
     sm
 }
 
@@ -1249,7 +1466,16 @@ pub fn build_from_sketch(m: &mut Model, sk: &Sketch, uid: &mut dyn FnMut() -> St
 pub fn example_sketch(rule_key: &str) -> Sketch {
     let d = defaults(rule_key);
     let (hl, hw) = (d.field_l / 2.0, d.field_w / 2.0);
-    let mut sk = Sketch { rule: d.rule.clone(), field: Some(Field { x0: -hl, y0: -hw, x1: hl, y1: hw }), stands: vec![] };
+    let mut sk = Sketch {
+        rule: d.rule.clone(),
+        field: Some(Field {
+            x0: -hl,
+            y0: -hw,
+            x1: hl,
+            y1: hw,
+        }),
+        stands: vec![],
+    };
     let mut mk = |id: &str, a: Pt, b: Pt, name: &str, wc: u32, rows: u32| {
         let mut t = new_sketch_stand(&d.rule, a, b, name, id);
         t.wc = wc;
