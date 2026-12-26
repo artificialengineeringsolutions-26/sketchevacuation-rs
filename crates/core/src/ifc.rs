@@ -120,18 +120,42 @@ fn decode(s: &str) -> String {
     }
     out
 }
+/// Lists inside lists deeper than this are refused. The deepest list an IFC entity uses is a few levels, and the
+/// reader calls itself once a level, so a damaged file could otherwise use up the stack.
+const MAX_NEST: usize = 200;
+const DAMAGED: &str = "This is not a valid IFC file";
+
+/// The entity number that starts at t[j], and where it ends. None when it is too long to hold.
+fn entity_number(t: &[u8], mut j: usize) -> (Option<usize>, usize) {
+    let mut v = Some(0usize);
+    while j < t.len() && t[j].is_ascii_digit() {
+        let d = (t[j] - b'0') as usize;
+        v = v.and_then(|v| v.checked_mul(10)?.checked_add(d));
+        j += 1;
+    }
+    (v, j)
+}
+fn too_long(t: &[u8], a: usize, b: usize) -> String {
+    let s = String::from_utf8_lossy(&t[a..b.min(a + 24)]).to_string();
+    format!("{DAMAGED}: the entity number #{s} is too long.")
+}
 /// Read a parenthesised argument list starting at t[p] == '('.
-fn args(t: &[u8], p: usize) -> (Vec<V>, usize) {
+fn args(t: &[u8], p: usize, depth: usize) -> Result<(Vec<V>, usize), String> {
+    if depth > MAX_NEST {
+        return Err(format!(
+            "{DAMAGED}: lists are nested more than {MAX_NEST} deep."
+        ));
+    }
     let mut out = vec![];
     let n = t.len();
     let mut i = p + 1;
     while i < n {
         let c = t[i];
         match c {
-            b')' => return (out, i + 1),
+            b')' => return Ok((out, i + 1)),
             b',' | b' ' | b'\n' | b'\r' | b'\t' => i += 1,
             b'(' => {
-                let (v, e) = args(t, i);
+                let (v, e) = args(t, i, depth + 1)?;
                 out.push(V::List(v));
                 i = e;
             }
@@ -154,13 +178,8 @@ fn args(t: &[u8], p: usize) -> (Vec<V>, usize) {
                 i = j + 1;
             }
             b'#' => {
-                let mut j = i + 1;
-                let mut v = 0usize;
-                while j < n && t[j].is_ascii_digit() {
-                    v = v * 10 + (t[j] - b'0') as usize;
-                    j += 1;
-                }
-                out.push(V::Ref(v));
+                let (v, j) = entity_number(t, i + 1);
+                out.push(V::Ref(v.ok_or_else(|| too_long(t, i + 1, j))?));
                 i = j;
             }
             b'$' | b'*' => {
@@ -183,7 +202,7 @@ fn args(t: &[u8], p: usize) -> (Vec<V>, usize) {
                 while j < n && (t[j].is_ascii_alphanumeric() || t[j] == b'_') {
                     j += 1;
                 }
-                let (mut v, e) = args(t, j);
+                let (mut v, e) = args(t, j, depth + 1)?;
                 out.push(if v.len() == 1 {
                     v.remove(0)
                 } else {
@@ -205,7 +224,7 @@ fn args(t: &[u8], p: usize) -> (Vec<V>, usize) {
             }
         }
     }
-    (out, n)
+    Ok((out, n))
 }
 fn parse(text: &str) -> Result<Vec<Ent>, String> {
     let t = text.as_bytes();
@@ -219,12 +238,8 @@ fn parse(text: &str) -> Result<Vec<Ent>, String> {
         let Some(h) = (i..n).find(|&k| t[k] == b'#') else {
             break;
         };
-        let mut j = h + 1;
-        let mut id = 0usize;
-        while j < n && t[j].is_ascii_digit() {
-            id = id * 10 + (t[j] - b'0') as usize;
-            j += 1;
-        }
+        let (id, mut j) = entity_number(t, h + 1);
+        let id = id.ok_or_else(|| too_long(t, h + 1, j))?;
         while j < n && t[j] == b' ' {
             j += 1;
         }
@@ -244,7 +259,7 @@ fn parse(text: &str) -> Result<Vec<Ent>, String> {
             break;
         }
         let typ = String::from_utf8_lossy(&t[j..k]).trim().to_uppercase();
-        let (a, end) = args(t, k);
+        let (a, end) = args(t, k, 0)?;
         ents.push(Ent { id, typ, a });
         i = end;
     }
@@ -462,7 +477,20 @@ impl Rd {
         f
     }
     fn curve(&self, v: &V) -> Vec<P3> {
+        self.curve_in(v, &mut vec![])
+    }
+    /// `open` holds the curves being read, so a curve that is made of itself (a damaged file) ends there.
+    fn curve_in(&self, v: &V, open: &mut Vec<usize>) -> Vec<P3> {
         let Some(e) = self.get(v) else { return vec![] };
+        if open.contains(&e.id) {
+            return vec![];
+        }
+        open.push(e.id);
+        let pts = self.curve_pts(e, open);
+        open.pop();
+        pts
+    }
+    fn curve_pts(&self, e: &Ent, open: &mut Vec<usize>) -> Vec<P3> {
         match e.typ.as_str() {
             "IFCPOLYLINE" => list(arg(e, 0)).iter().map(|q| self.pt(q)).collect(),
             "IFCINDEXEDPOLYCURVE" => {
@@ -496,7 +524,7 @@ impl Rd {
                 let mut out = vec![];
                 for s in list(arg(e, 0)) {
                     let Some(seg) = self.get(s) else { continue };
-                    let mut p = self.curve(arg(seg, 2));
+                    let mut p = self.curve_in(arg(seg, 2), open);
                     if matches!(arg(seg, 1), V::En(x) if x == "F") {
                         p.reverse();
                     }
@@ -504,7 +532,7 @@ impl Rd {
                 }
                 out
             }
-            "IFCTRIMMEDCURVE" => self.curve(arg(e, 0)),
+            "IFCTRIMMEDCURVE" => self.curve_in(arg(e, 0), open),
             _ => vec![],
         }
     }
@@ -1034,7 +1062,13 @@ pub fn read(text: &str) -> Result<IfcData, String> {
     let mut flights_of: Vec<(usize, Vec<usize>)> = vec![];
     for f in all(&rd, &["IFCSTAIRFLIGHT"]) {
         let mut p = parent_of.get(&f).copied();
+        // parents already passed: in a damaged file two of them can refer to each other
+        let mut seen = vec![f];
         while let Some(q) = p {
+            if seen.contains(&q) {
+                break;
+            }
+            seen.push(q);
             match rd.by_id(q) {
                 Some(e) if e.typ != "IFCSTAIR" && parent_of.contains_key(&q) => {
                     p = parent_of.get(&q).copied()

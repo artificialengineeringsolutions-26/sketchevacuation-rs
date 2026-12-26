@@ -251,3 +251,86 @@ fn room_names_suggest_uses_from_the_code_table() {
     );
     assert_eq!(ifc::guess_use("Zzz", "IBC").0, "Business area");
 }
+
+/* ---- damaged files: the reader answers, it does not hang or stop the program ---- */
+
+/// The test model with one more line at the end of its data.
+fn damaged(line: &str) -> String {
+    let text = include_str!("data/test-building.ifc");
+    let k = text.rfind("ENDSEC;").unwrap();
+    format!("{}{line}\n{}", &text[..k], &text[k..])
+}
+/// Read on another thread, so a reader that never answers fails the test and does not stall it.
+fn read_in_time(text: String) -> Result<ifc::IfcData, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(ifc::read(&text));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the IFC reader gave no answer in 20 s")
+}
+/// #654 is the stair and #660 a flight in the test model. The flight's parent becomes #900001, which holds and is
+/// held by #900002.
+#[test]
+fn a_loop_above_a_stair_flight_ends() {
+    let d = read_in_time(damaged(
+        "#900001=IFCBUILDINGELEMENTPROXY('a',$,'A',$,$,$,$,$,$);\n\
+         #900002=IFCBUILDINGELEMENTPROXY('b',$,'B',$,$,$,$,$,$);\n\
+         #900003=IFCRELAGGREGATES('c',$,$,$,#900001,(#660,#900002));\n\
+         #900004=IFCRELAGGREGATES('d',$,$,$,#900002,(#900001));",
+    ))
+    .unwrap();
+    // the rest of the model is still read
+    assert!(!d.stairs.is_empty());
+    assert_eq!(
+        d.spaces.len(),
+        ifc::read(&damaged("")).unwrap().spaces.len()
+    );
+}
+#[test]
+fn a_curve_made_of_itself_ends() {
+    let mut t = damaged("#900001=IFCTRIMMEDCURVE(#900001,$,$,.T.,.PARAMETER.);");
+    // every room outline in the model now points at the endless curve
+    let from = "IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#";
+    assert!(t.contains(from), "the test model has no free outlines");
+    while let Some(k) = t.find(from) {
+        let a = k + from.len();
+        let b = a + t[a..].find(')').unwrap();
+        t.replace_range(k..b, "IFCARBITRARYCLOSEDPROFILEDEF(.AREA., $,#900001");
+    }
+    read_in_time(t).unwrap();
+}
+#[test]
+fn lists_nested_without_end_are_refused() {
+    let deep = |n: usize| {
+        damaged(&format!(
+            "#900001=IFCPROXY({}1{});",
+            "(".repeat(n),
+            ")".repeat(n)
+        ))
+    };
+    assert!(read_in_time(deep(100)).is_ok());
+    for n in [1_000, 20_000, 200_000] {
+        let e = read_in_time(deep(n)).err().expect("refused");
+        assert!(e.contains("not a valid IFC file"), "{e}");
+    }
+    // a typed value opens a list too
+    let e = read_in_time(damaged(&format!(
+        "#900001=IFCPROXY({}",
+        "IFCLABEL(".repeat(20_000)
+    )));
+    assert!(e.is_err());
+}
+#[test]
+fn entity_numbers_too_long_to_hold_are_refused() {
+    let long = "9".repeat(26);
+    for line in [
+        format!("#{long}=IFCPROXY('a');"),
+        format!("#900001=IFCRELAGGREGATES('a',$,$,$,#1,(#{long}));"),
+    ] {
+        let e = read_in_time(damaged(&line)).err().expect("refused");
+        assert!(e.contains("too long"), "{e}");
+    }
+    // the longest number that fits is still read
+    assert!(read_in_time(damaged(&format!("#{}=IFCPROXY('a');", usize::MAX))).is_ok());
+}
