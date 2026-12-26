@@ -594,6 +594,29 @@ impl App {
         self.side = Side::Results;
         self.say(ctx, msg);
     }
+    /// File > New: one empty floor; the profiles and settings are kept. What was picked, drawn or run belonged to
+    /// the old model, so it goes too (a room still picked would be asked for by its number and stop the app).
+    fn new_empty(&mut self) {
+        self.push_undo();
+        self.model = Model {
+            floors: vec![es_core::Floor {
+                id: "f1".into(),
+                name: "Ground".into(),
+                z: 0.0,
+                h: 3.0,
+                extra: Map::new(),
+            }],
+            profiles: self.model.profiles.clone(),
+            params: self.model.params.clone(),
+            ..Default::default()
+        };
+        self.sel = None;
+        self.draft.clear();
+        self.agents = None;
+        self.result = None;
+        self.floor = 0;
+        self.cam.fitted = false;
+    }
     fn open_text(&mut self, ctx: &egui::Context, text: &str, name: &str) {
         match Model::from_json(text) {
             Ok(m) => {
@@ -677,22 +700,7 @@ impl App {
             });
             ui.menu_button("File", |ui| {
                 if ui.button("New (empty)").clicked() {
-                    self.push_undo();
-                    let keep = (self.model.profiles.clone(), self.model.params.clone());
-                    self.model = Model {
-                        floors: vec![es_core::Floor {
-                            id: "f1".into(),
-                            name: "Ground".into(),
-                            z: 0.0,
-                            h: 3.0,
-                            extra: Map::new(),
-                        }],
-                        profiles: keep.0,
-                        params: keep.1,
-                        ..Default::default()
-                    };
-                    self.floor = 0;
-                    self.cam.fitted = false;
+                    self.new_empty();
                     ui.close_menu();
                 }
                 if ui.button("Open…").clicked() {
@@ -1766,6 +1774,30 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// File > New with a room picked, on an upper floor, with a run on the screen: the next frames must draw.
+    #[test]
+    fn new_empty_forgets_what_was_picked() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_model(Model::from_json(SAMPLE).unwrap(), "Sample");
+        let frame = |app: &mut App| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::SidePanel::right("side").show(ctx, |ui| app.properties(ui));
+                egui::CentralPanel::default().show(ctx, |ui| plan::ui(app, ui));
+            });
+        };
+        app.engine = 1;
+        app.run(&ctx);
+        app.floor = app.model.floors.len() - 1;
+        app.sel = Some(Sel::Room(app.model.rooms.len() - 1));
+        frame(&mut app);
+        app.new_empty();
+        frame(&mut app);
+        assert!(app.model.rooms.is_empty() && app.sel.is_none());
+        assert!(app.agents.is_none() && app.result.is_none());
+        app.undo_once();
+        frame(&mut app);
+        assert!(!app.model.rooms.is_empty());
+    }
     /// Run a few frames of the real UI headless: no panics, the sample loads, Run gives a result.
     #[test]
     fn headless_frames() {
