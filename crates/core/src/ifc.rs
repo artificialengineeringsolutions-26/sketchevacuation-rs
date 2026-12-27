@@ -3,7 +3,12 @@
 //! polygonal solids; everything comes out in metres. A port of the web app's ifc.js: the two give the same
 //! result on the same file (tests/ifc.rs). Where the web reader relies on JavaScript's number rules
 //! (an absent value counts as 0), this does the same, through `num` and `fin`.
-use std::collections::HashMap;
+//!
+//! Unlike the web reader, this one refuses a file it cannot trust, and says why. The file must end properly (every
+//! entity closed, `ENDSEC;` and `END-ISO-10303-21;` present), every entity it refers to must be in it, and
+//! placements, curves and lists must stay within the limits below. Part of a building is never returned.
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 enum V {
@@ -123,8 +128,28 @@ fn decode(s: &str) -> String {
 /// Lists inside lists deeper than this are refused. The deepest list an IFC entity uses is a few levels, and the
 /// reader calls itself once a level, so a damaged file could otherwise use up the stack.
 const MAX_NEST: usize = 200;
+/// Placements that each stand on another. A building needs about ten (site, building, storey, element, part).
+const MAX_PLACEMENTS: usize = 1_000;
+/// Curves made of other curves, one inside another.
+const MAX_CURVE_NEST: usize = 50;
+/// Points and pieces read for the shape of one room, door, flight or wall. Curves or shapes that each use the next
+/// one twice double the work at every level, so a small damaged file could otherwise keep the reader busy for ever.
+const MAX_SHAPE_STEPS: usize = 5_000_000;
+/// A room, door, stair or wall longer than this, in metres, comes from a damaged coordinate, not from a building.
+const MAX_PART_M: f64 = 5_000.0;
+/// Parts further apart than this, in metres, are not on the Earth. (A wall left at the origin of a model drawn in map
+/// coordinates can be thousands of kilometres from the building: that is read, with a warning.)
+const MAX_EARTH_M: f64 = 2.0e7;
 const DAMAGED: &str = "This is not a valid IFC file";
+const INCOMPLETE: &str = "The file is incomplete";
+const NOTHING: &str = "Nothing was loaded. Copy or export the file again.";
 
+/// Why reading stopped.
+enum Stop {
+    /// The text ended first.
+    Cut,
+    Bad(String),
+}
 /// The entity number that starts at t[j], and where it ends. None when it is too long to hold.
 fn entity_number(t: &[u8], mut j: usize) -> (Option<usize>, usize) {
     let mut v = Some(0usize);
@@ -135,72 +160,123 @@ fn entity_number(t: &[u8], mut j: usize) -> (Option<usize>, usize) {
     }
     (v, j)
 }
-fn too_long(t: &[u8], a: usize, b: usize) -> String {
-    let s = String::from_utf8_lossy(&t[a..b.min(a + 24)]).to_string();
-    format!("{DAMAGED}: the entity number #{s} is too long.")
+fn number_at(t: &[u8], a: usize) -> Result<(usize, usize), Stop> {
+    let (v, b) = entity_number(t, a);
+    if b >= t.len() {
+        return Err(Stop::Cut);
+    }
+    if a == b {
+        return Err(Stop::Bad("has a # with no number after it".into()));
+    }
+    let v = v.ok_or_else(|| {
+        let s = String::from_utf8_lossy(&t[a..b.min(a + 24)]).to_string();
+        Stop::Bad(format!("has an entity number that is too long (#{s})"))
+    })?;
+    Ok((v, b))
+}
+/// Past spaces, line ends and comments.
+fn skip(t: &[u8], mut i: usize) -> Result<usize, Stop> {
+    loop {
+        while i < t.len() && t[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if !t[i..].starts_with(b"/*") {
+            return Ok(i);
+        }
+        i = (i + 2..t.len())
+            .find(|&k| t[k..].starts_with(b"*/"))
+            .ok_or(Stop::Cut)?
+            + 2;
+    }
+}
+/// The text between quotes that opens at t[i], and where it ends. A quote inside it is written twice.
+fn quoted(t: &[u8], i: usize) -> Result<(Vec<u8>, usize), Stop> {
+    let (mut s, mut j) = (vec![], i + 1);
+    loop {
+        match t.get(j) {
+            None => return Err(Stop::Cut),
+            Some(b'\'') if t.get(j + 1) == Some(&b'\'') => {
+                s.push(b'\'');
+                j += 2;
+            }
+            Some(b'\'') => return Ok((s, j + 1)),
+            Some(&c) => {
+                s.push(c);
+                j += 1;
+            }
+        }
+    }
+}
+fn word_end(t: &[u8], mut j: usize) -> usize {
+    while j < t.len() && (t[j].is_ascii_alphanumeric() || t[j] == b'_') {
+        j += 1;
+    }
+    j
+}
+fn shown(t: &[u8], i: usize) -> String {
+    String::from_utf8_lossy(&t[i..t.len().min(i + 12)])
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 /// Read a parenthesised argument list starting at t[p] == '('.
-fn args(t: &[u8], p: usize, depth: usize) -> Result<(Vec<V>, usize), String> {
+fn args(t: &[u8], p: usize, depth: usize) -> Result<(Vec<V>, usize), Stop> {
     if depth > MAX_NEST {
-        return Err(format!(
-            "{DAMAGED}: lists are nested more than {MAX_NEST} deep."
-        ));
+        return Err(Stop::Bad(format!(
+            "has lists nested more than {MAX_NEST} deep"
+        )));
     }
     let mut out = vec![];
-    let n = t.len();
     let mut i = p + 1;
-    while i < n {
-        let c = t[i];
+    loop {
+        i = skip(t, i)?;
+        let Some(&c) = t.get(i) else {
+            return Err(Stop::Cut);
+        };
         match c {
             b')' => return Ok((out, i + 1)),
-            b',' | b' ' | b'\n' | b'\r' | b'\t' => i += 1,
+            b',' => i += 1,
             b'(' => {
                 let (v, e) = args(t, i, depth + 1)?;
                 out.push(V::List(v));
                 i = e;
             }
             b'\'' => {
-                let mut j = i + 1;
-                let mut s: Vec<u8> = vec![];
-                while j < n {
-                    if t[j] == b'\'' {
-                        if j + 1 < n && t[j + 1] == b'\'' {
-                            s.push(b'\'');
-                            j += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    s.push(t[j]);
-                    j += 1;
-                }
+                let (s, e) = quoted(t, i)?;
                 out.push(V::Str(decode(&String::from_utf8_lossy(&s))));
-                i = j + 1;
+                i = e;
             }
             b'#' => {
-                let (v, j) = entity_number(t, i + 1);
-                out.push(V::Ref(v.ok_or_else(|| too_long(t, i + 1, j))?));
-                i = j;
+                let (v, e) = number_at(t, i + 1)?;
+                out.push(V::Ref(v));
+                i = e;
             }
             b'$' | b'*' => {
                 out.push(V::Null);
                 i += 1;
             }
-            b'.' => {
-                let j = (i + 1..n).find(|&k| t[k] == b'.').unwrap_or(n);
+            b'.' if !t.get(i + 1).is_some_and(|c| c.is_ascii_digit()) => {
+                let j = word_end(t, i + 1);
+                match t.get(j) {
+                    None => return Err(Stop::Cut),
+                    Some(b'.') => {}
+                    _ => return Err(Stop::Bad(format!("has \"{}\" in it", shown(t, i)))),
+                }
                 out.push(V::En(String::from_utf8_lossy(&t[i + 1..j]).to_string()));
                 i = j + 1;
             }
             b'"' => {
-                let j = (i + 1..n).find(|&k| t[k] == b'"').unwrap_or(n);
+                let j = (i + 1..t.len()).find(|&k| t[k] == b'"').ok_or(Stop::Cut)?;
                 out.push(V::Str(String::from_utf8_lossy(&t[i + 1..j]).to_string()));
                 i = j + 1;
             }
             _ if c.is_ascii_alphabetic() => {
                 // typed value, e.g. IFCLENGTHMEASURE(0.3048)
-                let mut j = i;
-                while j < n && (t[j].is_ascii_alphanumeric() || t[j] == b'_') {
-                    j += 1;
+                let j = skip(t, word_end(t, i))?;
+                match t.get(j) {
+                    None => return Err(Stop::Cut),
+                    Some(b'(') => {}
+                    _ => return Err(Stop::Bad(format!("has \"{}\" in it", shown(t, i)))),
                 }
                 let (mut v, e) = args(t, j, depth + 1)?;
                 out.push(if v.len() == 1 {
@@ -212,58 +288,287 @@ fn args(t: &[u8], p: usize, depth: usize) -> Result<(Vec<V>, usize), String> {
             }
             _ => {
                 let mut j = i;
-                while j < n && !matches!(t[j], b',' | b')' | b' ' | b'\n' | b'\r' | b'\t') {
+                while j < t.len() && matches!(t[j], b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E')
+                {
                     j += 1;
                 }
-                out.push(V::Num(
-                    String::from_utf8_lossy(&t[i..j])
-                        .parse()
-                        .unwrap_or(f64::NAN),
-                ));
-                i = if j == i { i + 1 } else { j };
+                if j >= t.len() {
+                    return Err(Stop::Cut);
+                }
+                if t[i] == b';' {
+                    return Err(Stop::Bad("is not closed: a \")\" is missing".into()));
+                }
+                let v = String::from_utf8_lossy(&t[i..j])
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| {
+                        Stop::Bad(format!("has \"{}\" where a number should be", shown(t, i)))
+                    })?;
+                out.push(V::Num(v));
+                i = j;
             }
         }
     }
-    Ok((out, n))
 }
-fn parse(text: &str) -> Result<Vec<Ent>, String> {
-    let t = text.as_bytes();
-    let n = t.len();
-    let mut i = text
-        .find("DATA;")
-        .ok_or("This is not an IFC file (no DATA section).")?
-        + 5;
-    let mut ents = vec![];
-    while i < n {
-        let Some(h) = (i..n).find(|&k| t[k] == b'#') else {
-            break;
-        };
-        let (id, mut j) = entity_number(t, h + 1);
-        let id = id.ok_or_else(|| too_long(t, h + 1, j))?;
-        while j < n && t[j] == b' ' {
-            j += 1;
-        }
-        if j >= n || t[j] != b'=' {
-            i = j.max(h + 1);
-            continue;
-        }
+/// The word at t[i] (keywords of the file itself have hyphens), and where it ends.
+fn keyword(t: &[u8], i: usize) -> (&[u8], usize) {
+    let mut j = i;
+    while j < t.len() && (t[j].is_ascii_alphanumeric() || matches!(t[j], b'_' | b'-')) {
         j += 1;
-        while j < n && t[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        let mut k = j;
-        while k < n && t[k] != b'(' {
-            k += 1;
-        }
-        if k >= n {
-            break;
-        }
-        let typ = String::from_utf8_lossy(&t[j..k]).trim().to_uppercase();
-        let (a, end) = args(t, k, 0)?;
-        ents.push(Ent { id, typ, a });
-        i = end;
     }
-    Ok(ents)
+    (&t[i..j], j)
+}
+/// `;` after a keyword or an entity.
+fn semicolon(t: &[u8], i: usize) -> Result<usize, Stop> {
+    let i = skip(t, i)?;
+    match t.get(i) {
+        None => Err(Stop::Cut),
+        Some(b';') => Ok(i + 1),
+        _ => Err(Stop::Bad(format!(
+            "is followed by \"{}\" where \";\" should be",
+            shown(t, i)
+        ))),
+    }
+}
+/// Past one statement that is not needed (header lines, sections other than DATA).
+fn pass(t: &[u8], mut i: usize) -> Result<usize, Stop> {
+    loop {
+        i = skip(t, i)?;
+        match t.get(i) {
+            None => return Err(Stop::Cut),
+            Some(b';') => return Ok(i + 1),
+            Some(b'\'') => i = quoted(t, i)?.1,
+            _ => i += 1,
+        }
+    }
+}
+/// One entity, `#1=TYPE(...);`, starting at t[i] == '#'.
+fn entity(t: &[u8], i: usize) -> Result<(Ent, usize), Stop> {
+    let (id, j) = number_at(t, i + 1)?;
+    let j = skip(t, j)?;
+    match t.get(j) {
+        None => return Err(Stop::Cut),
+        Some(b'=') => {}
+        _ => return Err(Stop::Bad("has no \"=\" after its number".into())),
+    }
+    let j = skip(t, j + 1)?;
+    let e = word_end(t, j);
+    let typ = String::from_utf8_lossy(&t[j..e]).to_uppercase();
+    let k = skip(t, e)?;
+    match t.get(k) {
+        None => return Err(Stop::Cut),
+        Some(b'(') => {}
+        _ => return Err(Stop::Bad("has no list of values after its type".into())),
+    }
+    let (a, end) = args(t, k, 0)?;
+    Ok((Ent { id, typ, a }, semicolon(t, end)?))
+}
+/// Entities the others refer to that are not in the file: (missing, one that uses it), in number order.
+fn missing_refs(ents: &[Ent]) -> Vec<(usize, usize)> {
+    fn walk(v: &V, f: &mut dyn FnMut(usize)) {
+        match v {
+            V::Ref(r) => f(*r),
+            V::List(l) => l.iter().for_each(|x| walk(x, f)),
+            _ => {}
+        }
+    }
+    let have: HashSet<usize> = ents.iter().map(|e| e.id).collect();
+    let mut out: BTreeMap<usize, usize> = BTreeMap::new();
+    for e in ents {
+        for v in &e.a {
+            walk(v, &mut |r| {
+                if !have.contains(&r) {
+                    out.entry(r).or_insert(e.id);
+                }
+            });
+        }
+    }
+    out.into_iter().collect()
+}
+fn missing_text(m: &[(usize, usize)]) -> String {
+    let names: Vec<String> = m
+        .iter()
+        .take(3)
+        .map(|(r, by)| format!("#{r} (used by #{by})"))
+        .collect();
+    format!(
+        "{} {} it uses {} not in it: {}{}",
+        m.len(),
+        if m.len() == 1 { "entity" } else { "entities" },
+        if m.len() == 1 { "is" } else { "are" },
+        names.join(", "),
+        if m.len() > 3 { " and others" } else { "" }
+    )
+}
+/// Read every entity, or say why the file cannot be used.
+fn parse(text: &str) -> Result<Vec<Ent>, String> {
+    let head = text.trim_start_matches(|c: char| {
+        // a byte order mark, read as UTF-8 or byte by byte
+        c.is_whitespace() || matches!(c, '\u{feff}' | '\u{ef}' | '\u{bb}' | '\u{bf}')
+    });
+    if head.starts_with("PK\u{3}\u{4}") {
+        return Err("This is a zip file. Take the .ifc file out of it first.".into());
+    }
+    if head.chars().take(64).filter(|c| *c == '\0').count() > 8 {
+        return Err("This file is saved as UTF-16 text. An IFC file is plain (8-bit) text: export it again, or save it as UTF-8.".into());
+    }
+    let t = head.as_bytes();
+    let mut ents: Vec<Ent> = vec![];
+    let line = |i: usize| t[..i].iter().filter(|&&c| c == b'\n').count() + 1;
+    let mut have_data = false;
+    // where the text stopped, for the message
+    let mut at = String::new();
+    let mut in_data = false;
+    let mut start = 0;
+    let r: Result<(), Stop> = (|| {
+        let (w, e) = keyword(t, 0);
+        if w != b"ISO-10303-21" {
+            // a file cut inside its very first word is not told apart from any other text
+            return Err(Stop::Bad(String::new()));
+        }
+        let mut i = semicolon(t, e)?;
+        loop {
+            i = skip(t, i)?;
+            start = i;
+            if i >= t.len() {
+                return Err(Stop::Cut);
+            }
+            if in_data && t[i] == b'#' {
+                let (e, end) = entity(t, i)?;
+                ents.push(e);
+                i = end;
+                continue;
+            }
+            let (w, e) = keyword(t, i);
+            if e >= t.len() {
+                return Err(Stop::Cut);
+            }
+            match w {
+                b"ENDSEC" => {
+                    i = semicolon(t, e)?;
+                    in_data = false;
+                }
+                _ if in_data => {
+                    return Err(Stop::Bad(format!(
+                        "has \"{}\" where an entity should start",
+                        shown(t, i)
+                    )))
+                }
+                b"END-ISO-10303-21" => {
+                    semicolon(t, e)?;
+                    return Ok(());
+                }
+                b"DATA" => {
+                    i = pass(t, e)?;
+                    in_data = true;
+                    have_data = true;
+                }
+                _ => i = pass(t, i)?,
+            }
+        }
+    })();
+    match r {
+        Ok(()) if !have_data => Err("This is not an IFC file (no DATA section).".into()),
+        Ok(()) => {
+            let m = missing_refs(&ents);
+            if m.is_empty() {
+                return Ok(ents);
+            }
+            Err(format!("{INCOMPLETE}: {}. {NOTHING}", missing_text(&m)))
+        }
+        Err(Stop::Bad(e)) if e.is_empty() => {
+            Err("This is not an IFC file (it does not start with ISO-10303-21).".into())
+        }
+        Err(Stop::Bad(e)) => {
+            let id = if in_data && t[start] == b'#' {
+                match entity_number(t, start + 1) {
+                    (Some(v), _) => format!("entity #{v} "),
+                    _ => "it ".into(),
+                }
+            } else {
+                "it ".into()
+            };
+            Err(format!(
+                "{DAMAGED}: at line {}, {id}{e}. {NOTHING}",
+                line(start)
+            ))
+        }
+        Err(Stop::Cut) => {
+            if !have_data {
+                at.push_str("it stops before its building data");
+            } else if in_data && t.get(start) == Some(&b'#') {
+                let id = match entity_number(t, start + 1) {
+                    (Some(v), end) if end < t.len() => format!("entity #{v}"),
+                    // its number may be cut short too
+                    _ => "an entity".into(),
+                };
+                at.push_str(&format!(
+                    "it stops in the middle of {id} (line {})",
+                    line(start)
+                ));
+            } else if in_data {
+                at.push_str(&format!("it stops at line {}, after ", line(start)));
+                match ents.last() {
+                    Some(e) => at.push_str(&format!("entity #{}", e.id)),
+                    None => at.push_str("the start of its building data"),
+                }
+            } else {
+                at.push_str("the building data is closed but the file is not");
+            }
+            at.push_str(if in_data || !have_data {
+                ". The end of the data (ENDSEC;) and the end marker (END-ISO-10303-21;) are missing"
+            } else {
+                ". The end marker (END-ISO-10303-21;) is missing"
+            });
+            let m = missing_refs(&ents);
+            if !m.is_empty() {
+                at.push_str(&format!(", and {}", missing_text(&m)));
+            }
+            Err(format!("{INCOMPLETE}: {at}. {NOTHING}"))
+        }
+    }
+}
+/// Every placement must reach one that stands on nothing, within the limit and without coming back to itself.
+/// Checked for the whole file before any is used, one link at a time (no call inside a call).
+fn check_placements(rd: &Rd) -> Result<(), String> {
+    // links above each placement already followed, itself included
+    let mut links: HashMap<usize, usize> = HashMap::new();
+    for e in rd.ents.iter().filter(|e| e.typ == "IFCLOCALPLACEMENT") {
+        let mut path: Vec<usize> = vec![];
+        let mut on_path: HashSet<usize> = HashSet::new();
+        let mut cur = Some(e);
+        let mut above = 0;
+        while let Some(p) = cur.filter(|p| p.typ == "IFCLOCALPLACEMENT") {
+            if let Some(n) = links.get(&p.id) {
+                above = *n;
+                break;
+            }
+            if !on_path.insert(p.id) {
+                return Err(format!(
+                    "{DAMAGED}: placement #{} stands on itself, through {} placement(s). {NOTHING}",
+                    p.id,
+                    path.len() - path.iter().position(|&q| q == p.id).unwrap_or(0)
+                ));
+            }
+            path.push(p.id);
+            if path.len() > MAX_PLACEMENTS {
+                break;
+            }
+            cur = rd.get(arg(p, 0));
+        }
+        if path.len() + above > MAX_PLACEMENTS {
+            return Err(format!(
+                "{DAMAGED}: more than {MAX_PLACEMENTS} placements stand one on another above #{}. {NOTHING}",
+                e.id
+            ));
+        }
+        for id in path.iter().rev() {
+            above += 1;
+            links.insert(*id, above);
+        }
+    }
+    Ok(())
 }
 
 type M4 = [f64; 16];
@@ -394,8 +699,17 @@ struct Rd {
     ix: HashMap<usize, usize>,
     plc: HashMap<usize, M4>,
     unit: f64,
+    /// points and pieces read for the shape in hand (see MAX_SHAPE_STEPS)
+    steps: Cell<usize>,
+    /// a curve in the shape in hand is nested deeper than MAX_CURVE_NEST
+    deep: Cell<bool>,
 }
 impl Rd {
+    /// Count `n` more points or pieces; false when the shape in hand has had its share.
+    fn spend(&self, n: usize) -> bool {
+        self.steps.set(self.steps.get().saturating_add(n));
+        self.steps.get() <= MAX_SHAPE_STEPS && !self.deep.get()
+    }
     fn get(&self, v: &V) -> Option<&Ent> {
         match v {
             V::Ref(r) => self.ix.get(r).map(|&k| &self.ents[k]),
@@ -444,23 +758,31 @@ impl Rd {
             self.dir(arg(e, 2), [1.0, 0.0, 0.0]),
         )
     }
+    /// Where a placement puts things. The chain it stands on is followed one link at a time; `check_placements` has
+    /// already refused a chain that is too long or comes back to itself.
     fn placement(&mut self, v: &V) -> M4 {
-        let V::Ref(id) = v else { return I4 };
-        let id = *id;
-        if let Some(m) = self.plc.get(&id) {
-            return *m;
-        }
-        let Some(k) = self.ix.get(&id).copied() else {
-            return I4;
-        };
+        let mut chain: Vec<usize> = vec![];
+        let mut cur = v;
         let mut m = I4;
-        if self.ents[k].typ == "IFCLOCALPLACEMENT" {
-            let (p, a) = (arg(&self.ents[k], 0).clone(), arg(&self.ents[k], 1).clone());
-            // guard against a placement that refers to itself
-            self.plc.insert(id, I4);
-            m = mul(&self.placement(&p), &self.axis3(&a));
+        while let V::Ref(id) = cur {
+            if let Some(known) = self.plc.get(id) {
+                m = *known;
+                break;
+            }
+            match self.get(cur) {
+                Some(e) if e.typ == "IFCLOCALPLACEMENT" && chain.len() < MAX_PLACEMENTS => {
+                    chain.push(*id);
+                    cur = arg(e, 0);
+                }
+                _ => break,
+            }
         }
-        self.plc.insert(id, m);
+        for id in chain.into_iter().rev() {
+            if let Some(e) = self.by_id(id) {
+                m = mul(&m, &self.axis3(arg(e, 1)));
+            }
+            self.plc.insert(id, m);
+        }
         m
     }
     fn cto(&self, e: Option<&Ent>) -> M4 {
@@ -485,8 +807,15 @@ impl Rd {
         if open.contains(&e.id) {
             return vec![];
         }
+        if open.len() >= MAX_CURVE_NEST {
+            self.deep.set(true);
+        }
+        if !self.spend(1) {
+            return vec![];
+        }
         open.push(e.id);
         let pts = self.curve_pts(e, open);
+        self.spend(pts.len());
         open.pop();
         pts
     }
@@ -570,7 +899,7 @@ impl Rd {
     }
     fn item(&self, v: &V, m0: &M4, acc: &mut Acc, depth: usize) {
         let Some(e) = self.get(v) else { return };
-        if depth > 24 {
+        if depth > 24 || !self.spend(1) {
             return;
         }
         match e.typ.as_str() {
@@ -647,6 +976,9 @@ impl Rd {
                                 .map(|c| app(m0, Self::coords(c)))
                         })
                         .collect();
+                    if !self.spend(face.len()) {
+                        return;
+                    }
                     acc.pts.extend(face.iter().copied());
                     acc.faces.push(face);
                 }
@@ -656,6 +988,9 @@ impl Rd {
                     .get(arg(e, 0))
                     .map(|p| list(arg(p, 0)).to_vec())
                     .unwrap_or_default();
+                if !self.spend(l.len() + list(arg(e, 3)).len()) {
+                    return;
+                }
                 let w: Vec<P3> = l.iter().map(|c| app(m0, Self::coords(c))).collect();
                 acc.pts.extend(w.iter().copied());
                 for t in list(arg(e, 3)) {
@@ -702,6 +1037,9 @@ impl Rd {
                 if lp.typ != "IFCPOLYLOOP" {
                     continue;
                 }
+                if !self.spend(list(arg(lp, 0)).len()) {
+                    return;
+                }
                 let ps: Vec<P3> = list(arg(lp, 0))
                     .iter()
                     .map(|q| app(m, self.pt(q)))
@@ -718,7 +1056,9 @@ impl Rd {
         }
     }
     /// All geometry of a product, its plan outline and its placement.
-    fn geom(&mut self, id: usize) -> (Acc, Option<Vec<P3>>, M4) {
+    fn geom(&mut self, id: usize) -> Result<(Acc, Option<Vec<P3>>, M4), String> {
+        self.steps.set(0);
+        self.deep.set(false);
         let (pl, pds) = {
             let p = self.by_id(id).unwrap();
             (arg(p, 5).clone(), arg(p, 6).clone())
@@ -736,11 +1076,23 @@ impl Rd {
                 }
             }
         }
+        if !self.spend(0) {
+            let e = self.by_id(id).unwrap();
+            return Err(format!(
+                "{DAMAGED}: the shape of #{id} ({}) {}. {NOTHING}",
+                e.typ,
+                if self.deep.get() {
+                    format!("has curves nested more than {MAX_CURVE_NEST} deep")
+                } else {
+                    format!("needs more than {MAX_SHAPE_STEPS} points and pieces")
+                }
+            ));
+        }
         if acc.pts.is_empty() && !fp.pts.is_empty() {
             acc.pts = fp.pts.clone();
         }
         let foot = self.outline(if !fp.foot.is_empty() { &fp } else { &acc });
-        (acc, foot, m)
+        Ok((acc, foot, m))
     }
     fn outline(&self, acc: &Acc) -> Option<Vec<P3>> {
         let (mut best, mut ba) = (None, 0.0);
@@ -791,7 +1143,26 @@ fn span(pts: &[P3], o: P3, ox: P3, oy: P3) -> (f64, f64, f64, f64) {
     (x0, x1, y0, y1)
 }
 
-/// Read an IFC file.
+/// Longest side of the box round some points, in plan.
+fn extent(pts: &[[f64; 2]]) -> f64 {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in pts {
+        for k in 0..2 {
+            // f64::min and max pass over NaN, and a NaN must not
+            if p[k].is_nan() {
+                return f64::INFINITY;
+            }
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    if pts.is_empty() {
+        return 0.0;
+    }
+    (hi[0] - lo[0]).max(hi[1] - lo[1])
+}
+
+/// Read an IFC file: all of it, or an error that says what is wrong.
 pub fn read(text: &str) -> Result<IfcData, String> {
     let ents = parse(text)?;
     let ix: HashMap<usize, usize> = ents.iter().enumerate().map(|(k, e)| (e.id, k)).collect();
@@ -800,7 +1171,10 @@ pub fn read(text: &str) -> Result<IfcData, String> {
         ix,
         plc: HashMap::new(),
         unit: 1.0,
+        steps: Cell::new(0),
+        deep: Cell::new(false),
     };
+    check_placements(&rd)?;
     let all = |rd: &Rd, ts: &[&str]| -> Vec<usize> {
         ts.iter()
             .flat_map(|t| rd.ents.iter().filter(move |e| e.typ == *t).map(|e| e.id))
@@ -963,7 +1337,7 @@ pub fn read(text: &str) -> Result<IfcData, String> {
     // rooms
     let mut spaces = vec![];
     for s in all(&rd, &["IFCSPACE"]) {
-        let (g, foot, _) = rd.geom(s);
+        let (g, foot, _) = rd.geom(s)?;
         let Some(foot) = foot.filter(|f| f.len() >= 3) else {
             warnings.push(format!(
                 "Room {} has no plan outline that SketchEvacuation can read; left out.",
@@ -1002,7 +1376,7 @@ pub fn read(text: &str) -> Result<IfcData, String> {
     // doors: the span of the door's own geometry along its wall, else its OverallWidth about its origin
     let mut doors = vec![];
     for d in all(&rd, &["IFCDOOR", "IFCDOORSTANDARDCASE"]) {
-        let (g, _, m) = rd.geom(d);
+        let (g, _, m) = rd.geom(d)?;
         let (ox, oy, o) = (
             [m[0], m[1], m[2]],
             [m[4], m[5], m[6]],
@@ -1102,7 +1476,7 @@ pub fn read(text: &str) -> Result<IfcData, String> {
         let (mut zlo, mut zhi, mut n_r) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
         let (mut riser, mut tread): (Option<f64>, Option<f64>) = (None, None);
         for f in fl {
-            let (g, _, m) = rd.geom(f);
+            let (g, _, m) = rd.geom(f)?;
             if g.pts.is_empty() {
                 continue;
             }
@@ -1238,7 +1612,7 @@ pub fn read(text: &str) -> Result<IfcData, String> {
             "IFCCOLUMN",
         ],
     ) {
-        let (g, foot, m) = rd.geom(w);
+        let (g, foot, m) = rd.geom(w)?;
         let mut out: Option<Vec<[f64; 2]>> = foot.map(|f| f.iter().map(|p| [p[0], p[1]]).collect());
         if out.is_none() && !g.pts.is_empty() {
             let (ox, oy, o) = (
@@ -1265,6 +1639,41 @@ pub fn read(text: &str) -> Result<IfcData, String> {
             pts: out.iter().map(|p| [p[0] * unit, p[1] * unit]).collect(),
             column: rd.by_id(w).unwrap().typ == "IFCCOLUMN",
         });
+    }
+    // a damaged coordinate makes a room of kilometres, and people by the million
+    let two = |a: [f64; 2], b: [f64; 2]| vec![a, b];
+    let parts = (spaces.iter())
+        .map(|s| ("room", s.name.as_str(), s.pts.clone()))
+        .chain(doors.iter().map(|d| ("door", &*d.name, two(d.a, d.b))))
+        .chain(stairs.iter().map(|s| ("stair", &*s.name, two(s.a, s.b))))
+        .chain((walls.iter()).map(|w| ("a wall or column", "", w.pts.clone())));
+    let mut all_pts: Vec<[f64; 2]> = vec![];
+    for (what, name, pts) in parts {
+        let l = extent(&pts);
+        if l > MAX_PART_M {
+            return Err(format!(
+                "{DAMAGED}: {} is {:.0} km across, so a coordinate or the length unit is wrong. {NOTHING}",
+                format!("{what} {name}").trim(),
+                l / 1000.0
+            ));
+        }
+        all_pts.extend(pts);
+    }
+    let l = extent(&all_pts);
+    if l > MAX_EARTH_M {
+        return Err(format!(
+            "{DAMAGED}: its parts are {:.0} km apart, so a coordinate or the length unit is wrong. {NOTHING}",
+            l / 1000.0
+        ));
+    }
+    if l > MAX_PART_M {
+        warnings.insert(
+            0,
+            format!(
+                "The parts of this model are spread over {:.0} km. Something is drawn far from the building, or a coordinate is damaged: check the plan.",
+                l / 1000.0
+            ),
+        );
     }
     fn has_lift(v: &V) -> bool {
         match v {

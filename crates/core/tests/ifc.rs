@@ -334,3 +334,253 @@ fn entity_numbers_too_long_to_hold_are_refused() {
     // the longest number that fits is still read
     assert!(read_in_time(damaged(&format!("#{}=IFCPROXY('a');", usize::MAX))).is_ok());
 }
+
+/* ---- a file is read whole or not at all ---- */
+
+const BUILDING: &str = include_str!("data/test-building.ifc");
+
+/// Every place the file can stop, 95 per cent of it included: refused, and the message says it is incomplete.
+/// Only the line end after the end marker can go.
+#[test]
+fn a_file_cut_short_anywhere_is_refused() {
+    let whole = BUILDING.trim_end().len();
+    assert!(ifc::read(&BUILDING[..whole]).is_ok());
+    let first = "ISO-10303-21".len();
+    // every byte near both ends and every 37th between them (a debug build is slow)
+    let near = |k: &usize| *k < 1_500 || *k + 1_500 > whole || k % 37 == 0;
+    for k in (0..whole).filter(near) {
+        let e = ifc::read(&BUILDING[..k]).err();
+        let e = e.unwrap_or_else(|| panic!("cut at byte {k} of {whole} and still read"));
+        if k >= first {
+            assert!(e.contains("incomplete"), "cut at {k}: {e}");
+            assert!(
+                e.contains("END-ISO-10303-21;") && e.contains("missing"),
+                "{e}"
+            );
+        }
+        assert!(e.contains("Nothing was loaded") || k < first, "{e}");
+    }
+}
+#[test]
+fn the_message_says_where_the_file_stops_and_what_is_missing() {
+    // in the middle of an entity: 95 per cent of the file
+    let e = ifc::read(&BUILDING[..BUILDING.len() * 95 / 100])
+        .err()
+        .unwrap();
+    assert!(e.contains("stops in the middle of entity #"), "{e}");
+    assert!(e.contains("(used by #"), "{e}");
+    // in the middle of an entity's text, and of its number
+    let k = BUILDING.find("AES test building").unwrap() + 5;
+    let e = ifc::read(&BUILDING[..k]).err().unwrap();
+    assert!(e.contains("middle of entity #1 (line 8)"), "{e}");
+    let k = BUILDING.find("#654=").unwrap() + 3;
+    let e = ifc::read(&BUILDING[..k]).err().unwrap();
+    assert!(e.contains("middle of an entity"), "{e}");
+    // between two entities
+    let k = BUILDING.find("#654=").unwrap();
+    let e = ifc::read(&BUILDING[..k]).err().unwrap();
+    assert!(e.contains("after entity #653"), "{e}");
+    // in the header
+    let e = ifc::read(&BUILDING[..100]).err().unwrap();
+    assert!(e.contains("stops before its building data"), "{e}");
+    // everything but the end marker
+    let k = BUILDING.find("END-ISO").unwrap();
+    let e = ifc::read(&BUILDING[..k]).err().unwrap();
+    assert!(e.contains("The end marker") && !e.contains("ENDSEC"), "{e}");
+}
+/// A piece lost from the middle leaves a proper end, so it is the references and the brackets that show it.
+#[test]
+fn a_file_with_a_piece_missing_is_refused() {
+    let line = |id: &str| {
+        let a = BUILDING.find(&format!("\n{id}=")).unwrap() + 1;
+        (a, a + BUILDING[a..].find('\n').unwrap() + 1)
+    };
+    let (a, b) = line("#659");
+    let e = ifc::read(&format!("{}{}", &BUILDING[..a], &BUILDING[b..]))
+        .err()
+        .unwrap();
+    assert!(
+        e.contains("incomplete") && e.contains("1 entity it uses is not in it: #659 (used by #"),
+        "{e}"
+    );
+    // the end of one entity and the start of the next
+    let (_, b) = line("#300");
+    let e = ifc::read(&format!("{}{}", &BUILDING[..b - 6], &BUILDING[b + 3..]))
+        .err()
+        .unwrap();
+    assert!(e.contains("not a valid IFC file: at line"), "{e}");
+    // an entity left open before a whole one
+    let e = ifc::read(&damaged(
+        "#900001=IFCPROXY('a',(1.,2.);\n#900002=IFCPROXY('b');",
+    ))
+    .err()
+    .unwrap();
+    assert!(e.contains("entity #900001 is not closed"), "{e}");
+}
+/// What the standard allows and some programs write: comments, line ends inside an entity, small letters, several
+/// data sections, a combined entity, nothing after the end marker.
+#[test]
+fn proper_files_in_other_layouts_are_read() {
+    let rooms = ifc::read(BUILDING).unwrap().spaces.len();
+    for t in [
+        BUILDING.replace('\n', "\r\n"),
+        format!("\u{feff}{BUILDING}"),
+        BUILDING.replace("#654=IFCSTAIR(", "/* a stair; #1 */ #654 = \n IfcStair ("),
+        damaged("#900001=(IFCA(1.)IFCB('x;#3',#1));"),
+        damaged("ENDSEC;\nDATA;\n#900001=IFCPROXY('END-ISO-10303-21;');"),
+        damaged("#900001=IFCPROXY(.5,-1.E-05,+2,\"0AF\",.T.,IFCLABEL ('a'),());"),
+        BUILDING.trim_end().to_string(),
+    ] {
+        assert_eq!(ifc::read(&t).unwrap().spaces.len(), rooms);
+    }
+}
+#[test]
+fn files_that_are_not_ifc_text_say_what_they_are() {
+    let utf16: String = BUILDING.chars().flat_map(|c| [c, '\0']).collect();
+    for (t, say) in [
+        (format!("\u{fffd}\u{fffd}{utf16}"), "UTF-16"),
+        (format!("\u{ff}\u{fe}{utf16}"), "UTF-16"),
+        ("PK\u{3}\u{4}rest".into(), "zip"),
+        ("<html>DATA;</html>".into(), "not an IFC file"),
+        (String::new(), "not an IFC file"),
+    ] {
+        let e = ifc::read(&t).err().unwrap();
+        assert!(e.contains(say), "{e}");
+    }
+}
+
+/* ---- placements ---- */
+
+/// `n` placements, each on the next, with the building's own storey placement #22 at the far end of the first one;
+/// `last` is what the top one stands on.
+fn chain(n: usize, last: &str) -> String {
+    let mut s = String::new();
+    for k in 0..n {
+        let on = if k + 1 < n {
+            format!("#{}", 900_001 + k)
+        } else {
+            last.to_string()
+        };
+        s += &format!("#{}=IFCLOCALPLACEMENT({on},#21);\n", 900_000 + k);
+    }
+    damaged(&s)
+}
+#[test]
+fn long_placement_chains_are_refused_without_stopping_the_program() {
+    // read_in_time runs the reader on a thread with the usual 2 MB stack
+    assert!(read_in_time(chain(1_000, "$")).is_ok());
+    for n in [1_001, 5_000, 100_000] {
+        let e = read_in_time(chain(n, "$")).err().expect("refused");
+        assert!(e.contains("more than 1000 placements"), "{n}: {e}");
+    }
+    // the order of the lines does not matter: the same chain, top first
+    let t = chain(5_000, "$");
+    let (a, b) = (t.find("#900000=").unwrap(), t.rfind("ENDSEC;").unwrap());
+    let mut l: Vec<&str> = t[a..b].lines().collect();
+    l.reverse();
+    let e = read_in_time(format!("{}{}\n{}", &t[..a], l.join("\n"), &t[b..]));
+    assert!(e.err().unwrap().contains("more than 1000 placements"));
+}
+#[test]
+fn placements_in_a_loop_are_refused() {
+    for n in [1, 2, 500] {
+        let e = read_in_time(chain(n, "#900000")).err().expect("refused");
+        assert!(e.contains(&format!("through {n} placement(s)")), "{e}");
+    }
+    assert!(read_in_time(chain(100_000, "#900000")).is_err());
+    // the building's own: the ground storey stands on a room that stands on the storey
+    let t = BUILDING.replace("#22=IFCLOCALPLACEMENT($,", "#22=IFCLOCALPLACEMENT(#35,");
+    assert_ne!(t, BUILDING);
+    let e = read_in_time(t).err().expect("refused");
+    assert!(
+        e.contains("stands on itself, through 2 placement(s)"),
+        "{e}"
+    );
+}
+/// A long chain inside the limit puts things where the sum of its links says.
+#[test]
+fn a_chain_within_the_limit_adds_up() {
+    let mut s = String::from("#900000=IFCCARTESIANPOINT((1.,0.,0.));\n#900001=IFCAXIS2PLACEMENT3D(#900000,$,$);\n#900002=IFCLOCALPLACEMENT($,#21);\n");
+    for k in 0..900 {
+        s += &format!(
+            "#{}=IFCLOCALPLACEMENT(#{},#900001);\n",
+            900_003 + k,
+            900_002 + k
+        );
+    }
+    // the ground storey's placement #22 becomes the end of the chain: 900 mm further along the building
+    let t = damaged(&s).replace(
+        "#22=IFCLOCALPLACEMENT($,#21);",
+        "#22=IFCLOCALPLACEMENT(#900902,#900903);\n#900903=IFCAXIS2PLACEMENT3D(#6,$,$);",
+    );
+    let (a, b) = (ifc::read(BUILDING).unwrap(), read_in_time(t).unwrap());
+    let moved = |k: usize| {
+        let (p, q) = (a.spaces[k].pts[0], b.spaces[k].pts[0]);
+        (p[0] - q[0]).hypot(p[1] - q[1])
+    };
+    assert!((0..a.spaces.len()).any(|k| (moved(k) - 0.9).abs() < 1e-6));
+}
+
+/* ---- shapes and coordinates ---- */
+
+/// The test model with every free room outline replaced by curve #900000.
+fn outlined(lines: &str) -> String {
+    let mut t = damaged(lines);
+    let from = "IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#";
+    while let Some(k) = t.find(from) {
+        let b = k + t[k..].find(')').unwrap();
+        t.replace_range(k..b, "IFCARBITRARYCLOSEDPROFILEDEF(.AREA., $,#900000");
+    }
+    t
+}
+#[test]
+fn curves_that_double_at_every_level_or_nest_too_deep_are_refused() {
+    let end = "#999999=IFCPOLYLINE((#6,#18,#6));";
+    // each curve uses the next one twice, 40 levels deep
+    let mut s = String::from(end);
+    for k in 0..40 {
+        let next = if k < 39 { 900_002 + 2 * k } else { 999_999 };
+        s += &format!("\n#{}=IFCCOMPOSITECURVE((#{},#{}),.F.);\n#{}=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#{next});",
+            900_000 + 2 * k, 900_001 + 2 * k, 900_001 + 2 * k, 900_001 + 2 * k);
+    }
+    let e = read_in_time(outlined(&s)).err().expect("refused");
+    assert!(e.contains("points and pieces"), "{e}");
+    // each curve is a trim of the next, 100,000 deep
+    let mut s = String::from(end);
+    for k in 0..99_000 {
+        let next = if k < 98_999 { 900_001 + k } else { 999_999 };
+        s += &format!(
+            "\n#{}=IFCTRIMMEDCURVE(#{next},$,$,.T.,.PARAMETER.);",
+            900_000 + k
+        );
+    }
+    let e = read_in_time(outlined(&s)).err().expect("refused");
+    assert!(e.contains("nested more than 50 deep"), "{e}");
+}
+#[test]
+fn coordinates_no_building_has_are_refused() {
+    // a corner of a room outline or of a wall; a value no number can hold; a value that is not a number
+    let k = BUILDING.find("=IFCARBITRARYCLOSEDPROFILEDEF").unwrap();
+    let a = k + BUILDING[k..].find(",$,#").unwrap() + 3;
+    let curve = &BUILDING[a..a + BUILDING[a..].find(')').unwrap()];
+    let c = BUILDING.find(&format!("\n{curve}=")).unwrap();
+    let p = c + BUILDING[c..].find("((#").unwrap() + 2;
+    let pt = &BUILDING[p..p + BUILDING[p..].find(',').unwrap()];
+    let q = BUILDING.find(&format!("\n{pt}=")).unwrap() + 1;
+    let e = q + BUILDING[q..].find('\n').unwrap();
+    let with = |v: &str| {
+        format!(
+            "{}{pt}=IFCCARTESIANPOINT(({v},0.));{}",
+            &BUILDING[..q],
+            &BUILDING[e..]
+        )
+    };
+    for v in ["-9.9E18", "1.E9"] {
+        let e = ifc::read(&with(v)).err().expect(v);
+        assert!(e.contains("km across"), "{v}: {e}");
+    }
+    for v in ["1.E400", "NaN", "12.3.4", "0,5x"] {
+        let e = ifc::read(&with(v)).err().expect(v);
+        assert!(e.contains(&format!("entity {pt} has")), "{v}: {e}");
+    }
+}
