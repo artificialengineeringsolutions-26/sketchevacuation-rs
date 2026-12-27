@@ -8,3 +8,9 @@ edition.workspace = true
 es-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
+
+# The engines match the web engine figure for figure, so its constants are kept as it writes them (6.283, 0.7071).
+# The hand-written Ord of the route queue differs from the derived PartialOrd only for NaN, which is never queued.
+[lints.clippy]
+approx_constant = "allow"
+derive_ord_xor_partial_ord = "allow"
