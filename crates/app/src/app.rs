@@ -194,6 +194,8 @@ pub enum Sel {
 pub enum View {
     Plan,
     View3d,
+    /// the stadium sketch: a field and stands drawn on a plan
+    Stadium,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
@@ -248,6 +250,8 @@ pub struct App {
     /// What the last IFC import found: (title line, counts, notes).
     pub ifc_note: Option<crate::setup::IfcNote>,
     pub widths_kind: usize,
+    /// Stadium sketch view and generator window
+    pub stadium: crate::stadium::StadiumUi,
 }
 
 impl App {
@@ -370,6 +374,7 @@ impl App {
             toast: None,
             repeats: Default::default(),
             widths_kind: 0,
+            stadium: Default::default(),
         }
     }
     fn fid(&self) -> String {
@@ -591,7 +596,16 @@ impl App {
         }
         self.sel = None;
     }
-    fn run(&mut self, ctx: &egui::Context) {
+    pub(crate) fn run(&mut self, ctx: &egui::Context) {
+        if self.view == View::Stadium {
+            // Run on the sketch view builds the model from the sketch first when it has changed
+            let has = !crate::stadium::sketch(self).stands.is_empty();
+            if has && (self.stadium.dirty || self.model.rooms.is_empty()) {
+                crate::stadium::build(self, ctx, false);
+                self.engine = 1;
+            }
+            self.view = View::View3d;
+        }
         if self.engine > 0 {
             let mode = if self.engine == 1 { "sfpe" } else { "steering" };
             match run::RunState::start(&self.model, mode) {
@@ -615,12 +629,15 @@ impl App {
         }
         self.agents = None;
         let r = hydraulic::run(&self.model);
-        let msg = format!(
+        let mut msg = format!(
             "{} people out in {:.0} s ({:.1} min) by the SFPE hydraulic method.",
             r.out.round(),
             r.time,
             r.time / 60.0
         );
+        if let Some(c) = r.caution {
+            msg = format!("{msg} {c}");
+        }
         self.result = Some(r);
         self.side = Side::Results;
         self.say(ctx, msg);
@@ -758,6 +775,10 @@ impl App {
                     self.open_text(ctx, SAMPLE, "Sample building");
                     ui.close_menu();
                 }
+                if ui.button("Load the stadium example").on_hover_text("10,000 seats in two facing stands with 20 wheelchair spaces and 20 companion seats. It replaces the model (Undo brings it back).").clicked() {
+                    crate::stadium::load_generated_example(self, ctx);
+                    ui.close_menu();
+                }
             });
             ui.menu_button("Model", |ui| {
                 if ui.button("Verification…").on_hover_text("Check this computer's engine against the web engine on 25 built-in projects").clicked() {
@@ -766,6 +787,14 @@ impl App {
                 }
                 if ui.button("High-rise quick setup…").clicked() {
                     self.show_highrise = true;
+                    ui.close_menu();
+                }
+                if ui.button("Stadium setup…").on_hover_text("The seating schedule, and a whole stadium from a capacity, a number of stands and the seats between aisles").clicked() {
+                    self.stadium.show_gen = true;
+                    ui.close_menu();
+                }
+                if ui.button("Stadium sketch").on_hover_text("Draw a field and stands, then build the model from them").clicked() {
+                    self.view = View::Stadium;
                     ui.close_menu();
                 }
                 if ui.button("Widths of exits and stairs").clicked() {
@@ -834,7 +863,7 @@ impl App {
             });
         });
     }
-    fn undo_once(&mut self) {
+    pub(crate) fn undo_once(&mut self) {
         if let Some(m) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.model, m));
             self.sel = None;
@@ -909,6 +938,8 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.view, View::Plan, "2D plan");
             ui.selectable_value(&mut self.view, View::View3d, "3D");
+            ui.selectable_value(&mut self.view, View::Stadium, "Stadium sketch")
+                .on_hover_text("Draw a field and stands; build them into rooms, aisles, seat rows and exits.");
             ui.separator();
             if self.view == View::Plan {
                 for (t, n, k) in [
@@ -932,6 +963,26 @@ impl App {
                     }
                 }
                 ui.separator();
+            }
+            if self.view == View::Stadium {
+                for (t, n, k, tip) in crate::stadium::TOOLS {
+                    if ui
+                        .selectable_label(self.stadium.tool == t, n)
+                        .on_hover_text(format!("{tip} (shortcut {k})"))
+                        .clicked()
+                    {
+                        self.stadium.tool = t;
+                        self.stadium.pending = None;
+                    }
+                }
+                ui.separator();
+                ui.checkbox(&mut self.stadium.ortho, "Ortho").on_hover_text("Keep new lines level or upright (F8; Shift does it for one line)");
+                ui.checkbox(&mut self.stadium.snap, "Snap").on_hover_text("Snap to the 0.5 m grid (F9). Field corners, field edges and the ends of stands always snap.");
+                ui.checkbox(&mut self.labels, "Labels");
+                if ui.button("Fit").clicked() {
+                    self.stadium.cam.fitted = false;
+                }
+                return;
             }
             let names: Vec<String> = self
                 .model
@@ -958,6 +1009,11 @@ impl App {
         // tool options line (fixed height so the canvas does not jump)
         ui.horizontal(|ui| {
             ui.set_min_height(24.0);
+            if self.view == View::Stadium {
+                let tip = crate::stadium::TOOLS.iter().find(|t| t.0 == self.stadium.tool).map(|t| t.3).unwrap_or("");
+                ui.label(RichText::new(tip).weak());
+                return;
+            }
             match self.tool {
                 Tool::Furniture if self.view == View::Plan => {
                     egui::ComboBox::from_id_salt("furn").selected_text(FURN[self.furn].1).show_ui(ui, |ui| {
@@ -1317,6 +1373,12 @@ impl App {
         let t = self.need_v * if self.need_min { 60.0 } else { 1.0 };
         let sim = self.agents.as_ref().map(|a| &a.sim);
         let r = en::exit_need(&self.model, sim, t, self.need_discount);
+        let caution = es_engines::seated::widths_caution(&self.model, &r, sim);
+        if let Some(c) = caution {
+            ui.colored_label(Color32::from_rgb(198, 40, 40), RichText::new(c).strong());
+        }
+        // the caution goes with the figures into the file
+        let as_csv = |r: &en::Need| es_engines::seated::with_caution(caution, en::csv(r));
         let f2 = |x: f64| {
             if x.is_infinite() {
                 "not possible".to_string()
@@ -1436,12 +1498,12 @@ impl App {
                 .add_filter("CSV", &["csv"])
                 .save_file()
             {
-                let _ = std::fs::write(p, en::csv(&r));
+                let _ = std::fs::write(p, as_csv(&r));
             }
         }
         #[cfg(target_arch = "wasm32")]
         if ui.button("Save this table as CSV").clicked() {
-            web_download("sketchevacuation-exit-widths.csv", &en::csv(&r));
+            web_download("sketchevacuation-exit-widths.csv", &as_csv(&r));
         }
     }
 
@@ -1576,6 +1638,13 @@ impl App {
                 .size(30.0)
                 .monospace(),
         );
+        if let Some(c) = r.caution {
+            ui.label(
+                RichText::new(c)
+                    .strong()
+                    .color(Color32::from_rgb(198, 40, 40)),
+            );
+        }
         ui.label(format!(
             "{:.0} of {} people out · {:.1} min · walking alone {:.0} s",
             r.out,
@@ -1800,6 +1869,7 @@ impl eframe::App for App {
         crate::setup::ifc_window(self, ctx);
         // keyboard
         let typing = ctx.wants_keyboard_input();
+        let stad = self.view == View::Stadium;
         if !typing {
             ctx.input(|i| {
                 for (k, t) in [
@@ -1813,14 +1883,16 @@ impl eframe::App for App {
                     (egui::Key::W, Tool::Wall),
                     (egui::Key::P, Tool::People),
                 ] {
-                    if i.key_pressed(k) && !i.modifiers.command {
+                    if !stad && i.key_pressed(k) && !i.modifiers.command {
                         self.tool = t;
                         self.draft.clear();
                     }
                 }
             });
-            if ctx
-                .input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+            if !stad
+                && ctx.input(|i| {
+                    i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
+                })
             {
                 self.delete_sel();
             }
@@ -1966,6 +2038,10 @@ impl eframe::App for App {
             .default_width(360.0)
             .max_width(520.0)
             .show(ctx, |ui| {
+                if self.view == View::Stadium {
+                    crate::stadium::panel(self, ui);
+                    return;
+                }
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.side, Side::Props, "Properties");
                     ui.selectable_value(&mut self.side, Side::Setup, "Set-up");
@@ -1986,6 +2062,9 @@ impl eframe::App for App {
         if self.show_highrise {
             self.highrise_window(ctx);
         }
+        if self.stadium.show_gen {
+            crate::stadium::gen_window(self, ctx);
+        }
         if self.repeats.tick() {
             ctx.request_repaint();
         }
@@ -2000,6 +2079,7 @@ impl eframe::App for App {
             .frame(egui::Frame::none())
             .show(ctx, |ui| match self.view {
                 View::Plan => plan::ui(self, ui),
+                View::Stadium => crate::stadium::canvas(self, ui),
                 View::View3d => {
                     if self.view == View::View3d {
                         egui::Frame::none()
@@ -2084,5 +2164,69 @@ mod tests {
         app.hr.storeys = 8;
         let b = highrise::build(&app.hr, &app.model);
         assert_eq!(b.model.floors.len(), 8);
+    }
+    /// Every word a panel draws.
+    fn words(panel: impl Fn(&mut egui::Ui)) -> String {
+        fn walk(s: &egui::Shape, out: &mut String) {
+            match s {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 2000.0),
+            )),
+            ..Default::default()
+        };
+        let panel = std::cell::RefCell::new(panel);
+        let out = egui::Context::default().run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| panel.borrow_mut()(ui));
+        });
+        let mut t = String::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut t));
+        t
+    }
+    /// The hand calculation of a stadium: the caution is in the results panel straight after the time, in the message,
+    /// and on the exit-width report before a run. A building with no seats shows none of it.
+    #[test]
+    fn the_hand_calculation_of_a_stadium_says_it_leaves_the_seats_out() {
+        use es_engines::seated::{HAND_LEAVES_SEATS_OUT, WIDTHS_LEAVE_SEATS_OUT};
+        let ctx = egui::Context::default();
+        for (text, seats) in [
+            (
+                include_str!("../../engines/tests/data/stadium/sketch_small_run.json"),
+                true,
+            ),
+            (SAMPLE, false),
+        ] {
+            let mut app = App::with_model(Model::from_json(text).unwrap(), "x");
+            app.engine = 0;
+            app.run(&ctx);
+            assert_eq!(
+                app.toast
+                    .as_ref()
+                    .unwrap()
+                    .0
+                    .contains(HAND_LEAVES_SEATS_OUT),
+                seats
+            );
+            let time = format!("{:.1} s\n", app.result.as_ref().unwrap().time);
+            let app = std::cell::RefCell::new(app);
+            let shown = words(|ui| app.borrow_mut().results(ui));
+            assert!(shown.contains(&time), "{shown}");
+            assert_eq!(
+                shown.contains(&format!("{time}{HAND_LEAVES_SEATS_OUT}")),
+                seats,
+                "{shown}"
+            );
+            let shown = words(|ui| app.borrow_mut().exit_need(ui));
+            assert_eq!(shown.contains(WIDTHS_LEAVE_SEATS_OUT), seats, "{shown}");
+        }
     }
 }
