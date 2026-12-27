@@ -589,6 +589,13 @@ impl App {
         self.side = Side::Results;
         self.say(ctx, msg);
     }
+    /// Another model is on the screen: what was picked, half drawn or run belonged to the one before.
+    pub fn forget_old_model(&mut self) {
+        self.sel = None;
+        self.draft.clear();
+        self.agents = None;
+        self.result = None;
+    }
     /// File > New: one empty floor; the profiles and settings are kept. What was picked, drawn or run belonged to
     /// the old model, so it goes too (a room still picked would be asked for by its number and stop the app).
     fn new_empty(&mut self) {
@@ -798,13 +805,6 @@ impl App {
                 ui.label(RichText::new(&self.name).monospace().weak());
             });
         });
-    }
-    /// Another model is on the screen: what was picked, half drawn or run belonged to the one before.
-    pub fn forget_old_model(&mut self) {
-        self.sel = None;
-        self.draft.clear();
-        self.agents = None;
-        self.result = None;
     }
     fn undo_once(&mut self) {
         if let Some(m) = self.undo.pop() {
