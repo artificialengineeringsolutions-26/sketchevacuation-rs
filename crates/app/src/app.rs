@@ -2119,6 +2119,52 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Run a few frames of the real UI headless: no panics, the sample loads, Run gives a result.
+    #[test]
+    fn headless_frames() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_model(Model::from_json(SAMPLE).unwrap(), "Sample");
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 880.0),
+            )),
+            ..Default::default()
+        };
+        for frame in 0..6 {
+            if frame == 3 {
+                app.view = View::View3d;
+            }
+            let _ = ctx.run(input.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| plan::ui(&mut app, ui));
+            });
+            input.time = Some(frame as f64 * 0.1);
+        }
+        let _ = ctx.run(input.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| view3d::ui(&mut app, ui));
+        });
+        app.engine = 0;
+        app.run(&ctx);
+        assert!(app.result.as_ref().unwrap().out > 400.0);
+        // agent engines: start an SFPE run, step it through the app loop to the end, then play back
+        app.engine = 1;
+        app.run(&ctx);
+        let rs = app.agents.as_mut().expect("agents run");
+        while rs.running {
+            rs.tick(0.016);
+        }
+        assert_eq!(rs.sim.out, rs.sim.n);
+        assert!((rs.sim.summary().time - 172.7).abs() < 0.05);
+        rs.play_t = 60.0;
+        assert!(!rs.dots().is_empty());
+        let _ = ctx.run(input.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| plan::ui(&mut app, ui));
+        });
+        // high-rise quick setup through the app
+        app.hr.storeys = 8;
+        let b = highrise::build(&app.hr, &app.model);
+        assert_eq!(b.model.floors.len(), 8);
+    }
     /// Every word a panel draws.
     fn words(panel: impl Fn(&mut egui::Ui)) -> String {
         fn walk(s: &egui::Shape, out: &mut String) {
@@ -2182,51 +2228,5 @@ mod tests {
             let shown = words(|ui| app.borrow_mut().exit_need(ui));
             assert_eq!(shown.contains(WIDTHS_LEAVE_SEATS_OUT), seats, "{shown}");
         }
-    }
-    /// Run a few frames of the real UI headless: no panics, the sample loads, Run gives a result.
-    #[test]
-    fn headless_frames() {
-        let ctx = egui::Context::default();
-        let mut app = App::with_model(Model::from_json(SAMPLE).unwrap(), "Sample");
-        let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1400.0, 880.0),
-            )),
-            ..Default::default()
-        };
-        for frame in 0..6 {
-            if frame == 3 {
-                app.view = View::View3d;
-            }
-            let _ = ctx.run(input.clone(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| plan::ui(&mut app, ui));
-            });
-            input.time = Some(frame as f64 * 0.1);
-        }
-        let _ = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| view3d::ui(&mut app, ui));
-        });
-        app.engine = 0;
-        app.run(&ctx);
-        assert!(app.result.as_ref().unwrap().out > 400.0);
-        // agent engines: start an SFPE run, step it through the app loop to the end, then play back
-        app.engine = 1;
-        app.run(&ctx);
-        let rs = app.agents.as_mut().expect("agents run");
-        while rs.running {
-            rs.tick(0.016);
-        }
-        assert_eq!(rs.sim.out, rs.sim.n);
-        assert!((rs.sim.summary().time - 172.7).abs() < 0.05);
-        rs.play_t = 60.0;
-        assert!(!rs.dots().is_empty());
-        let _ = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| plan::ui(&mut app, ui));
-        });
-        // high-rise quick setup through the app
-        app.hr.storeys = 8;
-        let b = highrise::build(&app.hr, &app.model);
-        assert_eq!(b.model.floors.len(), 8);
     }
 }
