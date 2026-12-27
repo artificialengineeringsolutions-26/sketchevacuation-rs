@@ -246,6 +246,11 @@ pub fn build(m: &Model) -> Network {
 /// Shortest walking time (at speed 1 m/s, so seconds = metres / fraction) from every node to any exit,
 /// and the next node on that route.
 pub fn routes(n: &Network) -> (Vec<f64>, Vec<Option<usize>>) {
+    routes_to(n, |i| n.nodes[i].kind == NodeKind::Exit)
+}
+
+/// As [`routes`], to the nodes `goal` picks.
+pub fn routes_to(n: &Network, goal: impl Fn(usize) -> bool) -> (Vec<f64>, Vec<Option<usize>>) {
     let k = n.nodes.len();
     let mut dist = vec![f64::INFINITY; k];
     let mut next = vec![None; k];
@@ -257,9 +262,9 @@ pub fn routes(n: &Network) -> (Vec<f64>, Vec<Option<usize>>) {
         }
     }
     let mut heap = std::collections::BinaryHeap::new();
-    for (i, node) in n.nodes.iter().enumerate() {
-        if node.kind == NodeKind::Exit {
-            dist[i] = 0.0;
+    for (i, d) in dist.iter_mut().enumerate() {
+        if goal(i) {
+            *d = 0.0;
             heap.push(std::cmp::Reverse((Ord64(0.0), i)));
         }
     }

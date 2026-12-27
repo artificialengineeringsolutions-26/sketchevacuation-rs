@@ -43,6 +43,9 @@ fn main() {
                 o.name, o.width, o.capacity, o.people, o.last, o.max_queue
             );
         }
+        if let Some(t) = &r.exit_use {
+            println!("{t}");
+        }
         for w in &r.warnings {
             println!("warning: {w}");
         }

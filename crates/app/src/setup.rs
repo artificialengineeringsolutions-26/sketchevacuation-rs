@@ -2282,3 +2282,161 @@ pub fn room_people(
     }
     ch
 }
+
+/// What an IFC import found, for the window shown afterwards.
+pub struct IfcNote {
+    pub title: String,
+    pub rows: Vec<(&'static str, usize)>,
+    pub notes: Vec<String>,
+}
+/// Replace the building with the storeys, rooms, doors, final exits and stairs of an IFC file (one undo step).
+pub fn import_ifc(app: &mut App, text: &str, name: &str) -> String {
+    let r = match es_core::ifc::read(text) {
+        Ok(r) => r,
+        Err(e) => return format!("{name}: {e}"),
+    };
+    if r.spaces.is_empty() && r.walls.is_empty() {
+        return format!(
+            "{name}: no rooms (IfcSpace) or walls found. In Revit, export with rooms included."
+        );
+    }
+    let code = app
+        .model
+        .extra
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("NCC")
+        .to_string();
+    let prof = app
+        .model
+        .profiles
+        .first()
+        .map(|p| p.id.clone())
+        .unwrap_or_default();
+    // 0.175 m riser and 0.25 m going: the same drawing defaults as a stair drawn by hand
+    let b = es_core::ifc::build(&r, name, &code, &prof, 0.175, 0.25);
+    app.push_undo();
+    let plural = |n: usize, one: &str, many: &str| {
+        if n > 1 {
+            many.to_string()
+        } else {
+            one.to_string()
+        }
+    };
+    let mut notes = vec![];
+    if b.skipped_doors > 0 {
+        notes.push(format!("{} {} no room on either side and {} left out (rooms missing from the export, or doors in curtain walls).", b.skipped_doors, plural(b.skipped_doors, "door had", "doors had"), plural(b.skipped_doors, "was", "were")));
+    }
+    if b.exits.is_empty() {
+        notes.push("No final exits found: a door with a room on one side only becomes an exit. Add exits with the Exit tool.".into());
+    }
+    let half = b.links.iter().filter(|l| l.speed_mod < 1.0).count();
+    if half > 0 {
+        notes.push(format!("{half} {} more than one flight (e.g. a switchback). Each is drawn along its longest flight between the two storeys, and slowed in proportion so the walking distance matches.", plural(half, "stair has", "stairs have")));
+    }
+    let no_ris = b
+        .links
+        .iter()
+        .filter(|l| {
+            l.extra["fromIfc"]["riserFound"] != true || l.extra["fromIfc"]["treadFound"] != true
+        })
+        .count();
+    if no_ris > 0 {
+        notes.push(format!("{no_ris} {} gave no riser or going in the IFC, so the drawing defaults were used. Check them in each stair's properties.", plural(no_ris, "stair", "stairs")));
+    }
+    if r.lifts > 0 {
+        notes.push(format!(
+            "{} {} found but not imported. Add lifts with the Lift tool.",
+            r.lifts,
+            plural(r.lifts, "lift was", "lifts were")
+        ));
+    }
+    notes.push(format!(
+        "Room uses were guessed from the room names ({}). Check each room's use and area per person; every factor drives the occupant load.",
+        b.uses.iter().map(|(u, n)| format!("{n} × {u}")).collect::<Vec<_>>().join("; ")
+    ));
+    notes.extend(r.warnings.iter().take(8).cloned());
+    let turned = if b.rot_deg != 0.0 {
+        format!(
+            " · plan turned {}° so the walls run square to the screen",
+            -b.rot_deg
+        )
+    } else {
+        String::new()
+    };
+    let rows = vec![
+        ("Storeys", b.floors.len()),
+        ("Rooms", b.rooms.len()),
+        ("Doors", b.doors.len()),
+        ("Final exits", b.exits.len()),
+        ("Stairs", b.links.len()),
+        ("Walls (background)", r.walls.len()),
+    ];
+    let msg = format!(
+        "{name}: {} storeys, {} rooms, {} doors, {} final exits, {} stairs.",
+        b.floors.len(),
+        b.rooms.len(),
+        b.doors.len(),
+        b.exits.len(),
+        b.links.len()
+    );
+    app.ifc_note = Some(IfcNote {
+        title: format!("{name} · {} · units {}{turned}", r.schema, r.unit_name),
+        rows,
+        notes,
+    });
+    let m = &mut app.model;
+    m.floors = b.floors;
+    m.rooms = b.rooms;
+    m.doors = b.doors;
+    m.exits = b.exits;
+    m.links = b.links;
+    m.obstacles.clear();
+    for k in ["elevators", "regions", "people", "views"] {
+        if m.extra.contains_key(k) {
+            m.extra.insert(k.into(), json!([]));
+        }
+    }
+    m.extra.insert("scaleKnown".into(), json!(true));
+    app.floor = 0;
+    app.sel = None;
+    app.cam.fitted = false;
+    let stem = name
+        .strip_suffix(".ifc")
+        .or(name.strip_suffix(".IFC"))
+        .unwrap_or(name);
+    app.name = stem.to_string();
+    msg
+}
+/// The summary shown after an IFC import.
+pub fn ifc_window(app: &mut App, ctx: &egui::Context) {
+    let Some(n) = &app.ifc_note else { return };
+    let mut open = true;
+    let mut close = false;
+    egui::Window::new("Imported from Revit (IFC)")
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(460.0)
+        .show(ctx, |ui| {
+            ui.label(&n.title);
+            egui::Grid::new("ifc_rows")
+                .num_columns(2)
+                .striped(true)
+                .show(ui, |ui| {
+                    for (a, b) in &n.rows {
+                        ui.label(*a);
+                        ui.strong(b.to_string());
+                        ui.end_row();
+                    }
+                });
+            for t in &n.notes {
+                ui.label(egui::RichText::new(t).color(egui::Color32::from_rgb(0x8a, 0x5a, 0x00)));
+            }
+            if ui.button("Close").clicked() {
+                close = true;
+            }
+        });
+    if !open || close {
+        app.ifc_note = None;
+    }
+}

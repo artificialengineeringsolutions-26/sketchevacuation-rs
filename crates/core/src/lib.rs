@@ -3,8 +3,11 @@
 pub mod dxf;
 pub mod geom;
 pub mod highrise;
+pub mod ifc;
 pub mod loads;
 pub mod model;
+pub mod people;
 pub mod sfpe;
+pub mod usage;
 
 pub use model::{Floor, Link, Model, Obstacle, Opening, Params, Profile, Pt, Room};
