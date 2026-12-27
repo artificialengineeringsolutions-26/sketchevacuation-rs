@@ -1417,6 +1417,9 @@ impl App {
             r.walk_time
         ));
         ui.label(RichText::new("SFPE hydraulic (hand calculation): shortest routes, reference speed, queues at each opening at the SFPE maximum flow.").weak());
+        if let Some(t) = &r.exit_use {
+            ui.label(t);
+        }
         // curve
         let (resp, p) = ui.allocate_painter(
             egui::vec2(ui.available_width(), 140.0),

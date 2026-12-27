@@ -40,11 +40,15 @@ pub struct Result {
     pub openings: Vec<OpeningResult>,
     /// People out by time: (s, people).
     pub curve: Vec<(f64, f64)>,
+    /// Where there is a choice of exits: how many people each takes, and that they do not share themselves out.
+    pub exit_use: Option<String>,
     pub warnings: Vec<String>,
 }
 
 /// Time step, s. Two walks that differ by less than one step count as equal.
 const DT: f64 = 0.25;
+/// Effective width given to an opening that has less, m, so that none passes nobody. A choice of this method, not a sourced figure [VERIFY].
+const MIN_EFFECTIVE: f64 = 0.2;
 
 struct Packet {
     amount: f64,
@@ -88,7 +92,7 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         .nodes
         .iter()
         .map(|nd| {
-            let we = (nd.width - 2.0 * bl).max(0.2);
+            let we = (nd.width - 2.0 * bl).max(MIN_EFFECTIVE);
             let kk = match nd.kind {
                 NodeKind::LinkEnd { link, .. } => {
                     let l = &m.links[link];
@@ -285,6 +289,41 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
             total - out
         ));
     }
+    let mut narrow: Vec<String> = vec![];
+    for o in &res {
+        if o.people > 0.0 && o.width - 2.0 * bl < MIN_EFFECTIVE - 1e-9 {
+            let s = format!("{} ({:.2} m)", o.name, o.width);
+            if !narrow.contains(&s) {
+                narrow.push(s);
+            }
+        }
+    }
+    if !narrow.is_empty() {
+        let more = narrow.len().saturating_sub(5);
+        narrow.truncate(5);
+        warnings.push(format!(
+            "Too narrow to rely on: {}{}. Less than {MIN_EFFECTIVE} m is left between the boundary layers, and the hand calculation lets people through as if there were {MIN_EFFECTIVE} m. The agent engines may find no way through.",
+            narrow.join(", "),
+            if more > 0 { format!(" and {more} more") } else { String::new() }
+        ));
+    }
+    let exits: Vec<&OpeningResult> = (0..k)
+        .filter(|&i| net.nodes[i].kind == NodeKind::Exit)
+        .map(|i| &res[i])
+        .collect();
+    let exit_use = (exits.len() > 1).then(|| {
+        let shown: Vec<String> = exits
+            .iter()
+            .take(12)
+            .map(|o| format!("{} {:.0}", o.name, o.people))
+            .collect();
+        let more = exits.len().saturating_sub(12);
+        format!(
+            "People through each exit: {}{}. Everyone in a room goes to its nearest exit; nobody moves to a shorter queue.",
+            shown.join(", "),
+            if more > 0 { format!(" and {more} more exits") } else { String::new() }
+        )
+    });
     let openings = res.into_iter().filter(|o| o.people > 0.0).collect();
     Result {
         engine: "hydraulic",
@@ -294,6 +333,7 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         walk_time,
         openings,
         curve,
+        exit_use,
         warnings,
     }
 }

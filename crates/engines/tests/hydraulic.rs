@@ -175,3 +175,51 @@ fn two_exits_equally_near_are_reported() {
     let r = hydraulic::run(&hall(8.5));
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
+
+/// An exit no wider than its boundary layers still passes people here, so the result must say so.
+#[test]
+fn openings_too_narrow_to_rely_on_are_named() {
+    let hall = |w: f64| {
+        hydraulic::run(
+            &Model::from_json(&format!(
+                r#"{{"floors":[{{"id":"f","name":"G","z":0}}],
+      "rooms":[{{"id":"r","floor":"f","name":"Hall","pts":[[0,0],[10,0],[10,10],[0,10]],"factor":1}}],
+      "exits":[{{"id":"e","floor":"f","name":"Exit","a":[4.5,10],"b":[{},10]}}],
+      "params":{{"flow":1.32,"boundary":0.15,"refSpeed":1.19}}}}"#,
+                4.5 + w
+            ))
+            .unwrap(),
+        )
+    };
+    let said = |r: &hydraulic::Result| {
+        r.warnings
+            .iter()
+            .any(|w| w.starts_with("Too narrow to rely on: Exit ("))
+    };
+    for w in [0.2, 0.3, 0.49] {
+        let r = hall(w);
+        assert!(r.out > 99.9 && said(&r), "{w} m: {:?}", r.warnings);
+    }
+    for w in [0.5, 0.8] {
+        assert!(hall(w).warnings.is_empty(), "{w} m");
+    }
+}
+/// How many people each exit takes is always stated where there is a choice, an unused exit included.
+#[test]
+fn the_people_each_exit_takes_are_stated() {
+    let (before, after) = with_placed_people();
+    for m in [&before, &after] {
+        let r = hydraulic::run(m);
+        let t = r.exit_use.expect("the sample has more than one exit");
+        for e in &m.exits {
+            let n = r
+                .openings
+                .iter()
+                .find(|o| o.name == e.name)
+                .map(|o| o.people)
+                .unwrap_or(0.0);
+            assert!(t.contains(&format!("{} {n:.0}", e.name)), "{}: {t}", e.name);
+        }
+        assert!(t.contains("nobody moves to a shorter queue"));
+    }
+}
