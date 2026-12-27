@@ -1,7 +1,7 @@
 //! A web-saved stadium run here against the web app's own engine (figures from engine.js of web version
 //! 1797995041-31cb run in node on the same project, SFPE agents, 604 people in one sketched stand).
 use es_core::Model;
-use es_engines::{agents, seated};
+use es_engines::{agents, exit_need, hydraulic, seated};
 
 fn project() -> (Model, serde_json::Value) {
     let d = format!("{}/tests/data/stadium", env!("CARGO_MANIFEST_DIR"));
@@ -99,4 +99,61 @@ fn an_unseated_stadium_run_carries_the_caution_into_every_export() {
         assert!(out.starts_with("\"THIS TIME IS LIKELY TO BE TOO SHORT"));
         assert!(out.ends_with(&csv));
     }
+}
+
+/// Steering times can come out on either side of the seated time, so its caution does not say "too short".
+#[test]
+fn an_unseated_steering_run_does_not_claim_a_direction() {
+    let (mut m, _) = project();
+    m.params.mode = "steering".into();
+    m.extra.insert("people".into(), serde_json::json!([{ "id": "q1", "x": 0.0, "y": -10.6, "floor": m.floors[0].id, "profile": m.profiles[0].id }]));
+    let (s, used) = seated::start(&m).unwrap();
+    assert!(!used && !s.g.sfpe);
+    assert_eq!(seated::caution(&s), Some(seated::TIME_NOT_SEATED));
+}
+/// The hand calculation of the stand is about a third shorter than the run from the seats (198.2 s against 294.4 s),
+/// so its result carries the caution, in the object that is saved as JSON too. The sample building has none.
+#[test]
+fn the_hand_calculation_says_it_leaves_the_seats_out() {
+    let (m, e) = project();
+    let r = hydraulic::run(&m);
+    assert!((r.time - 198.2).abs() < 0.1, "{}", r.time);
+    assert!(r.time < 0.7 * e["run"]["seated"]["time"].as_f64().unwrap());
+    assert_eq!(r.caution, Some(seated::HAND_LEAVES_SEATS_OUT));
+    let v = serde_json::to_value(&r).unwrap();
+    assert!(v["caution"].as_str().unwrap().contains("TOO SHORT"));
+    let sample = include_str!("data/sample.json");
+    let mut b = Model::from_json(sample).unwrap();
+    assert_eq!(hydraulic::run(&b).caution, None);
+    // a room counted by its seats, with no seat block, is seated too; a standing terrace is not
+    for (kind, seated) in [
+        ("seats", true),
+        ("rows", true),
+        ("bench", true),
+        ("standing", false),
+    ] {
+        b.rooms[0].seating = Some(es_core::model::Seating {
+            kind: kind.into(),
+            v: serde_json::from_str(r#"{"seats":20,"rows":4,"perRow":5}"#).unwrap(),
+        });
+        assert_eq!(hydraulic::run(&b).caution.is_some(), seated, "{kind}");
+    }
+}
+/// The exit-width report: with no finished run its widths come from the number of people alone, and it says so on the
+/// first line of its file; from a seated run it needs no caution.
+#[test]
+fn the_exit_width_report_says_when_it_leaves_the_seats_out() {
+    let (m, _) = project();
+    let need = |s: Option<&agents::Sim>| {
+        let r = exit_need::exit_need(&m, s, 480.0, false);
+        (seated::widths_caution(&m, &r, s), exit_need::csv(&r))
+    };
+    let (c, csv) = need(None);
+    assert_eq!(c, Some(seated::WIDTHS_LEAVE_SEATS_OUT));
+    assert!(seated::with_caution(c, csv).starts_with("\"THESE WIDTHS ARE LIKELY TO BE TOO SMALL"));
+    // a run that has only started gives no figures yet
+    let (s, _) = seated::start(&m).unwrap();
+    assert_eq!(need(Some(&s)).0, Some(seated::WIDTHS_LEAVE_SEATS_OUT));
+    let (s, _) = seated::run(&m, 3000.0).unwrap();
+    assert_eq!(need(Some(&s)).0, None);
 }

@@ -8,28 +8,65 @@
 //! empty. Any other model with seat blocks is started by `agents::start` unchanged and the run carries a warning
 //! that people did not start at their seats. That case needs a hook inside `agents::start` (engine workstream).
 use crate::agents::{self, Opts, Sim};
+use crate::exit_need::Need;
 use es_core::{stadium, Model};
 use serde_json::Value;
 
-pub const NOT_SEATED: &str = "People did not start at their seats: this project uses optional features (behaviours, placed people, alarms, smoke, timetabled doors or similar) and the Windows app can seat people only in a plain stadium model. The web app seats them; the time here is likely to be shorter.";
+pub const NOT_SEATED: &str = "People did not start at their seats: this project uses optional features (behaviours, placed people, alarms, smoke, timetabled doors or similar) and the Windows app can seat people only in a plain stadium model. The web app seats them; the time here is not the time from the seats.";
 
-/// Beside the time itself and in every export of a run that carries [`NOT_SEATED`].
+/// Beside the time itself and in every export of an SFPE run that carries [`NOT_SEATED`].
 pub const TIME_TOO_SHORT: &str =
     "THIS TIME IS LIKELY TO BE TOO SHORT: people did not start at their seats. Do not rely on it.";
+/// The same for a steering run, whose time can come out on either side (the test stand: 245 s not seated, 231 s seated).
+pub const TIME_NOT_SEATED: &str =
+    "DO NOT RELY ON THIS TIME: people did not start at their seats, so it can be too short or too long.";
+/// Beside the hand calculation's time wherever it is shown or saved, for a model where people start seated.
+pub const HAND_LEAVES_SEATS_OUT: &str = "THIS TIME IS LIKELY TO BE TOO SHORT: the hand calculation leaves the seats out. Everyone starts at the middle of their block or room, so the time to leave the rows is not in it. Do not rely on it.";
+/// Beside the exit widths worked out from the number of people alone, for a model where people start seated.
+pub const WIDTHS_LEAVE_SEATS_OUT: &str = "THESE WIDTHS ARE LIKELY TO BE TOO SMALL: they leave the seats out. The time people need to leave the rows is not in them. Do not rely on them.";
 
 /// The words that must stand beside the time of this run, if any.
 pub fn caution(sim: &Sim) -> Option<&'static str> {
     sim.warnings
         .iter()
         .any(|w| w == NOT_SEATED)
-        .then_some(TIME_TOO_SHORT)
+        .then_some(if sim.g.sfpe {
+            TIME_TOO_SHORT
+        } else {
+            TIME_NOT_SEATED
+        })
 }
-/// An export of this run, with the caution as its first line where there is one.
-pub fn export(sim: &Sim, csv: String) -> String {
-    match caution(sim) {
+/// Do people start seated anywhere: in a seat block, or in a room whose people are counted by its seating?
+pub fn starts_seated(m: &Model) -> bool {
+    has_seats(m)
+        || m.rooms.iter().any(|r| {
+            r.seating
+                .as_ref()
+                .is_some_and(|s| !s.kind.is_empty() && s.kind != "standing")
+        })
+}
+/// The words that must stand beside the hand calculation's time for this model, if any.
+pub fn hand_caution(m: &Model) -> Option<&'static str> {
+    starts_seated(m).then_some(HAND_LEAVES_SEATS_OUT)
+}
+/// The words that must stand beside the exit-width report: those of the run it was made from, or, with no finished
+/// run, those for widths from the number of people alone.
+pub fn widths_caution(m: &Model, need: &Need, sim: Option<&Sim>) -> Option<&'static str> {
+    match sim {
+        Some(s) if need.has_run => caution(s),
+        _ => starts_seated(m).then_some(WIDTHS_LEAVE_SEATS_OUT),
+    }
+}
+/// An export with its caution, if any, as the first line.
+pub fn with_caution(caution: Option<&str>, csv: String) -> String {
+    match caution {
         Some(c) => format!("\"{c}\"\n{csv}"),
         None => csv,
     }
+}
+/// An export of this run, with the caution as its first line where there is one.
+pub fn export(sim: &Sim, csv: String) -> String {
+    with_caution(caution(sim), csv)
 }
 
 const TOP: [&str; 14] = [

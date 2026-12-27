@@ -339,8 +339,9 @@ pub struct RepRow {
     pub avg: Vec<f64>,
     pub fed: Vec<f64>,
     pub stalled: usize,
-    /// runs of a stadium that could not start people at their seats: their times are likely to be too short
+    /// runs of a stadium that could not start people at their seats, and the words that go with their times
     pub unseated: usize,
+    pub caution: Option<&'static str>,
     pub err: Option<String>,
 }
 pub struct Repeats {
@@ -385,6 +386,7 @@ impl Repeats {
                 fed: vec![],
                 stalled: 0,
                 unseated: 0,
+                caution: None,
                 err: None,
             });
             for seed in 1..=self.n as u32 {
@@ -453,8 +455,9 @@ impl Repeats {
                 if stalled {
                     r.stalled += 1;
                 }
-                if es_engines::seated::caution(sim).is_some() {
+                if let Some(c) = es_engines::seated::caution(sim) {
                     r.unseated += 1;
+                    r.caution = Some(c);
                 }
             }
             self.cur = None;
@@ -2142,8 +2145,8 @@ fn repeats(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             let unseated: usize = r.rows.iter().map(|x| x.unseated).sum();
-            if unseated > 0 {
-                ui.colored_label(WARN, RichText::new(format!("{} ({unseated} run(s).)", es_engines::seated::TIME_TOO_SHORT)).strong());
+            if let Some(c) = r.rows.iter().find_map(|x| x.caution) {
+                ui.colored_label(WARN, RichText::new(format!("{c} ({unseated} run(s).)")).strong());
             }
             let stalled: usize = r.rows.iter().map(|x| x.stalled).sum();
             if stalled > 0 {
@@ -2457,7 +2460,7 @@ mod tests {
     use super::*;
 
     /// Repeated runs start a stadium the way a single run does: from its seats, and with a count of the runs that
-    /// could not (their times are likely to be too short).
+    /// could not.
     #[test]
     fn repeated_runs_of_a_stadium_start_at_the_seats() {
         let m = Model::from_json(include_str!(
@@ -2483,6 +2486,7 @@ mod tests {
             while r.tick() {}
             assert_eq!(r.rows[0].times.len(), 1);
             assert_eq!(r.rows[0].unseated, unseated);
+            assert_eq!(r.rows[0].caution.is_some(), unseated > 0);
             if unseated == 0 {
                 assert!((r.rows[0].times[0] - once).abs() < 0.05);
             }

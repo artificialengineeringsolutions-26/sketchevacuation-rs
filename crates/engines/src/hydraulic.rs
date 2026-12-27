@@ -6,7 +6,8 @@
 //! Fsmax = SFPE specific flow at the optimum density, k = 1.40 on the level, the stair k on a flight).
 //! People are moved as a fluid in 0.25 s steps, first come first served at each opening.
 //! What it leaves out, on purpose: slowing with crowd density while walking, room density limits, route
-//! changes to avoid queues, walls inside a room. Use it to check the agent engines and to size widths.
+//! changes to avoid queues, walls inside a room. It also leaves out seats: where people start seated the time to
+//! leave the rows is missing, and `Result::caution` says so. Use it to check the agent engines and to size widths.
 
 use crate::network::{self, Network, NodeKind};
 use es_core::{sfpe, Model};
@@ -32,6 +33,9 @@ pub struct Result {
     pub out: f64,
     /// Time the last person is through an exit, s.
     pub time: f64,
+    /// Words that must stand beside `time` wherever it is shown or saved: people start seated and this method
+    /// leaves the seats out.
+    pub caution: Option<&'static str>,
     /// Time the last person would take with no queues (longest walk), s.
     pub walk_time: f64,
     pub openings: Vec<OpeningResult>,
@@ -222,6 +226,7 @@ pub fn run_on(m: &Model, net: &Network) -> Result {
         people,
         out,
         time: if out > 0.0 { t } else { 0.0 },
+        caution: crate::seated::hand_caution(m),
         walk_time,
         openings,
         curve,

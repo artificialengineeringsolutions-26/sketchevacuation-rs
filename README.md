@@ -58,6 +58,8 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
     beside the engine; `agents.rs` is unchanged). This is done only for a plain stadium model; one that also uses
     optional features (behaviours, placed people, alarms, smoke, timetabled doors) starts as any other model and
     the results carry a warning. One small stand: 294.4 s seated (web 294.4 s), 242.1 s not seated.
+    The hand calculation leaves seats out (198.2 s for that stand), so for any model where people start seated its
+    time carries a caution on the screen, in the command line and in its JSON; so do the exit widths before a run.
   - `crates/core/tests/stadium.rs` (7 tests) opens five stadium projects written by the web app's own code and
     requires the same plan, seats, warnings, rooms, doors, exits, seat rows, people per room, seat positions and
     rake heights, and 96 generator inputs against the web app's answers; `crates/engines/tests/stadium.rs` (3) the

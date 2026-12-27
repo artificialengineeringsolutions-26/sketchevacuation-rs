@@ -33,6 +33,9 @@ fn main() {
             "{} people, {:.0} out, last out {:.1} s (walk only {:.1} s)",
             r.people, r.out, r.time, r.walk_time
         );
+        if let Some(c) = r.caution {
+            println!("{c}");
+        }
         for o in r
             .openings
             .iter()

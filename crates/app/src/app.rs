@@ -629,12 +629,15 @@ impl App {
         }
         self.agents = None;
         let r = hydraulic::run(&self.model);
-        let msg = format!(
+        let mut msg = format!(
             "{} people out in {:.0} s ({:.1} min) by the SFPE hydraulic method.",
             r.out.round(),
             r.time,
             r.time / 60.0
         );
+        if let Some(c) = r.caution {
+            msg = format!("{msg} {c}");
+        }
         self.result = Some(r);
         self.side = Side::Results;
         self.say(ctx, msg);
@@ -1370,15 +1373,12 @@ impl App {
         let t = self.need_v * if self.need_min { 60.0 } else { 1.0 };
         let sim = self.agents.as_ref().map(|a| &a.sim);
         let r = en::exit_need(&self.model, sim, t, self.need_discount);
-        let caution = sim.and_then(es_engines::seated::caution);
+        let caution = es_engines::seated::widths_caution(&self.model, &r, sim);
         if let Some(c) = caution {
             ui.colored_label(Color32::from_rgb(198, 40, 40), RichText::new(c).strong());
         }
-        // the figures after a run come from that run, so its caution goes with them
-        let as_csv = |r: &en::Need| match sim {
-            Some(s) => es_engines::seated::export(s, en::csv(r)),
-            None => en::csv(r),
-        };
+        // the caution goes with the figures into the file
+        let as_csv = |r: &en::Need| es_engines::seated::with_caution(caution, en::csv(r));
         let f2 = |x: f64| {
             if x.is_infinite() {
                 "not possible".to_string()
@@ -1638,6 +1638,13 @@ impl App {
                 .size(30.0)
                 .monospace(),
         );
+        if let Some(c) = r.caution {
+            ui.label(
+                RichText::new(c)
+                    .strong()
+                    .color(Color32::from_rgb(198, 40, 40)),
+            );
+        }
         ui.label(format!(
             "{:.0} of {} people out · {:.1} min · walking alone {:.0} s",
             r.out,
@@ -2112,6 +2119,70 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Every word a panel draws.
+    fn words(panel: impl Fn(&mut egui::Ui)) -> String {
+        fn walk(s: &egui::Shape, out: &mut String) {
+            match s {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 2000.0),
+            )),
+            ..Default::default()
+        };
+        let panel = std::cell::RefCell::new(panel);
+        let out = egui::Context::default().run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| panel.borrow_mut()(ui));
+        });
+        let mut t = String::new();
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut t));
+        t
+    }
+    /// The hand calculation of a stadium: the caution is in the results panel straight after the time, in the message,
+    /// and on the exit-width report before a run. A building with no seats shows none of it.
+    #[test]
+    fn the_hand_calculation_of_a_stadium_says_it_leaves_the_seats_out() {
+        use es_engines::seated::{HAND_LEAVES_SEATS_OUT, WIDTHS_LEAVE_SEATS_OUT};
+        let ctx = egui::Context::default();
+        for (text, seats) in [
+            (
+                include_str!("../../engines/tests/data/stadium/sketch_small_run.json"),
+                true,
+            ),
+            (SAMPLE, false),
+        ] {
+            let mut app = App::with_model(Model::from_json(text).unwrap(), "x");
+            app.engine = 0;
+            app.run(&ctx);
+            assert_eq!(
+                app.toast
+                    .as_ref()
+                    .unwrap()
+                    .0
+                    .contains(HAND_LEAVES_SEATS_OUT),
+                seats
+            );
+            let time = format!("{:.1} s\n", app.result.as_ref().unwrap().time);
+            let app = std::cell::RefCell::new(app);
+            let shown = words(|ui| app.borrow_mut().results(ui));
+            assert!(shown.contains(&time), "{shown}");
+            assert_eq!(
+                shown.contains(&format!("{time}{HAND_LEAVES_SEATS_OUT}")),
+                seats,
+                "{shown}"
+            );
+            let shown = words(|ui| app.borrow_mut().exit_need(ui));
+            assert_eq!(shown.contains(WIDTHS_LEAVE_SEATS_OUT), seats, "{shown}");
+        }
+    }
     /// Run a few frames of the real UI headless: no panics, the sample loads, Run gives a result.
     #[test]
     fn headless_frames() {
