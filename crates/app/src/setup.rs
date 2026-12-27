@@ -2289,16 +2289,37 @@ pub struct IfcNote {
     pub rows: Vec<(&'static str, usize)>,
     pub notes: Vec<String>,
 }
+/// The file was not used: say why in a window that stays, and leave the open model as it is.
+fn ifc_refused(app: &mut App, name: &str, why: String) -> String {
+    let msg = format!("{name}: {why}");
+    app.ifc_note = Some(IfcNote {
+        title: format!("{name} was not loaded. The open model is unchanged."),
+        rows: vec![],
+        notes: vec![why],
+    });
+    msg
+}
+/// `import_ifc` from a file on disk.
+pub fn import_ifc_file(app: &mut App, path: &std::path::Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    match std::fs::read(path) {
+        Ok(b) => import_ifc(app, &String::from_utf8_lossy(&b), &name),
+        Err(e) => ifc_refused(app, &name, format!("could not read the file ({e}).")),
+    }
+}
 /// Replace the building with the storeys, rooms, doors, final exits and stairs of an IFC file (one undo step).
+/// The whole file or nothing: one that is damaged or cut short changes nothing.
 pub fn import_ifc(app: &mut App, text: &str, name: &str) -> String {
     let r = match es_core::ifc::read(text) {
         Ok(r) => r,
-        Err(e) => return format!("{name}: {e}"),
+        Err(e) => return ifc_refused(app, name, e),
     };
     if r.spaces.is_empty() && r.walls.is_empty() {
-        return format!(
-            "{name}: no rooms (IfcSpace) or walls found. In Revit, export with rooms included."
-        );
+        let why = "no rooms (IfcSpace) or walls found. In Revit, export with rooms included.";
+        return ifc_refused(app, name, why.into());
     }
     let code = app
         .model
@@ -2398,8 +2419,8 @@ pub fn import_ifc(app: &mut App, text: &str, name: &str) -> String {
         }
     }
     m.extra.insert("scaleKnown".into(), json!(true));
+    app.forget_old_model();
     app.floor = 0;
-    app.sel = None;
     app.cam.fitted = false;
     let stem = name
         .strip_suffix(".ifc")
@@ -2413,7 +2434,12 @@ pub fn ifc_window(app: &mut App, ctx: &egui::Context) {
     let Some(n) = &app.ifc_note else { return };
     let mut open = true;
     let mut close = false;
-    egui::Window::new("Imported from Revit (IFC)")
+    let title = if n.rows.is_empty() {
+        "IFC file not loaded"
+    } else {
+        "Imported from Revit (IFC)"
+    };
+    egui::Window::new(title)
         .open(&mut open)
         .collapsible(false)
         .default_width(460.0)

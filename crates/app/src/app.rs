@@ -267,12 +267,7 @@ impl App {
             .nth(1)
             .filter(|a| a.to_lowercase().ends_with(".ifc"))
         {
-            let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
-            let n = std::path::Path::new(&p)
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let msg = crate::setup::import_ifc(&mut app, &text, &n);
+            let msg = crate::setup::import_ifc_file(&mut app, std::path::Path::new(&p));
             app.say(&cc.egui_ctx, msg);
         }
         // a project named on the command line (or opened with the program from Explorer)
@@ -610,10 +605,7 @@ impl App {
             params: self.model.params.clone(),
             ..Default::default()
         };
-        self.sel = None;
-        self.draft.clear();
-        self.agents = None;
-        self.result = None;
+        self.forget_old_model();
         self.floor = 0;
         self.cam.fitted = false;
     }
@@ -628,10 +620,8 @@ impl App {
                 } else {
                     2
                 };
-                self.agents = None;
-                self.result = None;
+                self.forget_old_model();
                 self.floor = 0;
-                self.sel = None;
                 self.cam.fitted = false;
                 self.say(ctx, format!("Opened {name}."));
             }
@@ -714,9 +704,7 @@ impl App {
                 #[cfg(not(target_arch = "wasm32"))]
                 if ui.button("Import an IFC model (Revit)…").on_hover_text("Replace the building with the storeys, rooms, doors and stairs of an IFC file. In Revit: File > Export > IFC, with rooms included.").clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("IFC model", &["ifc"]).pick_file() {
-                        let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
-                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                        let msg = crate::setup::import_ifc(self, &text, &name);
+                        let msg = crate::setup::import_ifc_file(self, &p);
                         self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
                     }
                     ui.close_menu();
@@ -811,17 +799,24 @@ impl App {
             });
         });
     }
+    /// Another model is on the screen: what was picked, half drawn or run belonged to the one before.
+    pub fn forget_old_model(&mut self) {
+        self.sel = None;
+        self.draft.clear();
+        self.agents = None;
+        self.result = None;
+    }
     fn undo_once(&mut self) {
         if let Some(m) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.model, m));
-            self.sel = None;
+            self.forget_old_model();
             self.floor = self.floor.min(self.model.floors.len() - 1);
         }
     }
     fn redo_once(&mut self) {
         if let Some(m) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.model, m));
-            self.sel = None;
+            self.forget_old_model();
             self.floor = self.floor.min(self.model.floors.len() - 1);
         }
     }
@@ -1580,20 +1575,13 @@ impl eframe::App for App {
             n.to_lowercase().ends_with(".ifc")
         }) {
             let f = dropped.remove(k);
-            let text = match (&f.bytes, &f.path) {
-                (Some(b), _) => String::from_utf8_lossy(b).to_string(),
-                (None, Some(p)) => {
-                    String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).to_string()
+            let msg = match (&f.bytes, &f.path) {
+                (None, Some(p)) => crate::setup::import_ifc_file(self, p),
+                (b, _) => {
+                    let text = String::from_utf8_lossy(b.as_deref().unwrap_or_default());
+                    crate::setup::import_ifc(self, &text, &f.name)
                 }
-                _ => String::new(),
             };
-            let name = f
-                .path
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or(f.name.clone());
-            let msg = crate::setup::import_ifc(self, &text, &name);
             self.toast = Some((msg, ctx.input(|i| i.time) + 8.0));
         }
         // a DXF drawing dropped on the window
@@ -1797,6 +1785,69 @@ mod tests {
         app.undo_once();
         frame(&mut app);
         assert!(!app.model.rooms.is_empty());
+    }
+    /// Undo and Redo show another model, so a run or a half-drawn shape of the one before must go.
+    #[test]
+    fn undo_and_redo_drop_the_old_run() {
+        let ctx = egui::Context::default();
+        let mut app = App::with_model(Model::from_json(SAMPLE).unwrap(), "Sample");
+        app.engine = 0;
+        app.run(&ctx);
+        let whole = app.result.as_ref().unwrap().time;
+        app.push_undo();
+        app.model.exits.pop();
+        for undo in [true, false] {
+            app.run(&ctx);
+            assert!(app.result.is_some());
+            app.draft = vec![[1.0, 1.0]];
+            if undo {
+                app.undo_once()
+            } else {
+                app.redo_once()
+            }
+            assert!(app.result.is_none() && app.agents.is_none() && app.draft.is_empty());
+        }
+        app.undo_once();
+        app.run(&ctx);
+        assert_eq!(app.result.as_ref().unwrap().time, whole);
+    }
+    /// An IFC file that is cut short changes nothing and says so in a window that stays until it is closed.
+    #[test]
+    fn a_cut_ifc_file_leaves_the_open_model_alone() {
+        const IFC: &str = include_str!("../../core/tests/data/test-building.ifc");
+        let ctx = egui::Context::default();
+        let mut app = App::with_model(Model::from_json(SAMPLE).unwrap(), "Sample");
+        app.engine = 0;
+        app.run(&ctx);
+        let before = (app.model.to_project_json("x"), app.undo.len());
+        for percent in [95, 70, 50, 30] {
+            let cut = &IFC[..IFC.len() * percent / 100];
+            let msg = crate::setup::import_ifc(&mut app, cut, "part.ifc");
+            assert!(msg.contains("incomplete"), "{msg}");
+            assert_eq!((app.model.to_project_json("x"), app.undo.len()), before);
+            assert_eq!(app.name, "Sample");
+            assert!(app.result.is_some(), "the run of the open model stays");
+            let n = app.ifc_note.as_ref().unwrap();
+            assert!(n.title.contains("was not loaded") && n.notes[0].contains("incomplete"));
+            let _ = ctx.run(Default::default(), |ctx| {
+                crate::setup::ifc_window(&mut app, ctx)
+            });
+        }
+        // a file that is not there is not called a bad IFC file
+        let msg = crate::setup::import_ifc_file(&mut app, std::path::Path::new("no/such.ifc"));
+        assert!(
+            msg.starts_with("such.ifc: could not read the file"),
+            "{msg}"
+        );
+        assert_eq!(app.model.to_project_json("x"), before.0);
+        // the whole file loads, and the window says what was found
+        app.draft = vec![[1.0, 1.0]];
+        crate::setup::import_ifc(&mut app, IFC, "whole.ifc");
+        assert!(!app.ifc_note.as_ref().unwrap().rows.is_empty());
+        assert!(app.result.is_none() && app.draft.is_empty());
+        app.run(&ctx);
+        let r = app.result.as_ref().unwrap();
+        assert_eq!((r.people, r.out.round(), r.time), (117, 117.0, 88.75));
     }
     /// Run a few frames of the real UI headless: no panics, the sample loads, Run gives a result.
     #[test]

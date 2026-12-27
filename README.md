@@ -38,7 +38,9 @@ Set up on the **Set-up** tab, or in the web app and opened here. `crates/engines
 - Doors and exits on a timetable (closed, open, one way). Routes are replanned when a door shuts or opens.
 - Smoke from an FDS run (devices), FED, slower walking in smoke. Scenarios and repeated runs.
 - Plan import: DXF drawings (layers into rooms or obstructions) and IFC models from Revit (storeys, rooms, doors, final
-  exits, stairs, walls as a background; room uses guessed from names). `crates/core/tests/ifc.rs` checks the IFC reader
+  exits, stairs, walls as a background; room uses guessed from names). An IFC file is read whole or not at all: one that is cut short, refers to
+  entities it does not hold, or stands more than 1,000 placements on one another (or in a loop) is refused, and the
+  message says what is wrong. `crates/core/tests/ifc.rs` checks the IFC reader
   and the project it builds against the web app's.
 - Results: per-door and per-exit counts each second, people in each room each second, queue and trigger use.
 
