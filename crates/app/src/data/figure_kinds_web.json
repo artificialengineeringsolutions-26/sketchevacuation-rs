@@ -1,0 +1,345 @@
+{
+ "kinds": [
+  [
+   "adult",
+   "Adult"
+  ],
+  [
+   "youth",
+   "Youth"
+  ],
+  [
+   "child",
+   "Child"
+  ],
+  [
+   "older",
+   "Older adult"
+  ],
+  [
+   "wheelchair",
+   "Wheelchair user"
+  ],
+  [
+   "aid",
+   "Walking-aid user"
+  ],
+  [
+   "patient",
+   "Patient in a bed"
+  ],
+  [
+   "patientwalk",
+   "Patient walking, drip stand"
+  ],
+  [
+   "staff",
+   "Staff or employee"
+  ],
+  [
+   "maintenance",
+   "Maintenance worker"
+  ],
+  [
+   "custom",
+   "Imported model"
+  ]
+ ],
+ "height": {
+  "adult": 1.72,
+  "youth": 1.55,
+  "child": 1.2,
+  "older": 1.62,
+  "wheelchair": 1.72,
+  "aid": 1.66,
+  "patient": 1.95,
+  "patientwalk": 1.95,
+  "staff": 1.72,
+  "maintenance": 1.78,
+  "custom": 1.72
+ },
+ "cases": [
+  [
+   "Adults",
+   null,
+   "adult"
+  ],
+  [
+   "Adults, mixed ages",
+   null,
+   "adult"
+  ],
+  [
+   "Children",
+   null,
+   "child"
+  ],
+  [
+   "Older adults",
+   null,
+   "older"
+  ],
+  [
+   "Uses a walking aid",
+   null,
+   "aid"
+  ],
+  [
+   "Wheelchair user",
+   null,
+   "wheelchair"
+  ],
+  [
+   "Patient on a bed, with a porter",
+   null,
+   "patient"
+  ],
+  [
+   "Walks on escalators",
+   null,
+   "adult"
+  ],
+  [
+   "Staff, moves first",
+   null,
+   "staff"
+  ],
+  [
+   "Youth",
+   null,
+   "youth"
+  ],
+  [
+   "Employee",
+   null,
+   "staff"
+  ],
+  [
+   "Maintenance worker",
+   null,
+   "maintenance"
+  ],
+  [
+   "Patient, walking with drip stand",
+   null,
+   "patientwalk"
+  ],
+  [
+   "Patient in a bed",
+   null,
+   "patient"
+  ],
+  [
+   "Patient in bed",
+   null,
+   "patient"
+  ],
+  [
+   "Trolley",
+   null,
+   "patient"
+  ],
+  [
+   "Patient (walking)",
+   null,
+   "patientwalk"
+  ],
+  [
+   "Child",
+   null,
+   "child"
+  ],
+  [
+   "School group",
+   null,
+   "youth"
+  ],
+  [
+   "Teenagers",
+   null,
+   "youth"
+  ],
+  [
+   "Elderly",
+   null,
+   "older"
+  ],
+  [
+   "Senior",
+   null,
+   "older"
+  ],
+  [
+   "Walking aid",
+   null,
+   "aid"
+  ],
+  [
+   "Uses a cane",
+   null,
+   "aid"
+  ],
+  [
+   "Maintenance",
+   null,
+   "maintenance"
+  ],
+  [
+   "Contractor",
+   null,
+   "maintenance"
+  ],
+  [
+   "Staff",
+   null,
+   "staff"
+  ],
+  [
+   "Fire warden",
+   null,
+   "staff"
+  ],
+  [
+   "Visitors",
+   null,
+   "adult"
+  ],
+  [
+   "",
+   null,
+   "adult"
+  ],
+  [
+   "Anything",
+   "adult",
+   "adult"
+  ],
+  [
+   "Anything",
+   "youth",
+   "youth"
+  ],
+  [
+   "Anything",
+   "child",
+   "child"
+  ],
+  [
+   "Anything",
+   "older",
+   "older"
+  ],
+  [
+   "Anything",
+   "wheelchair",
+   "wheelchair"
+  ],
+  [
+   "Anything",
+   "aid",
+   "aid"
+  ],
+  [
+   "Anything",
+   "patient",
+   "patient"
+  ],
+  [
+   "Anything",
+   "patientwalk",
+   "patientwalk"
+  ],
+  [
+   "Anything",
+   "staff",
+   "staff"
+  ],
+  [
+   "Anything",
+   "maintenance",
+   "maintenance"
+  ],
+  [
+   "Anything",
+   "custom",
+   "custom"
+  ],
+  [
+   "Wheelchair user",
+   "nonsense",
+   "wheelchair"
+  ]
+ ],
+ "presets": [
+  [
+   "Adults",
+   "adult",
+   "adult"
+  ],
+  [
+   "Adults, mixed ages",
+   "adult",
+   "adult"
+  ],
+  [
+   "Children",
+   "child",
+   "child"
+  ],
+  [
+   "Older adults",
+   "older",
+   "older"
+  ],
+  [
+   "Uses a walking aid",
+   "aid",
+   "aid"
+  ],
+  [
+   "Wheelchair user",
+   "wheelchair",
+   "wheelchair"
+  ],
+  [
+   "Patient on a bed, with a porter",
+   "patient",
+   "patient"
+  ],
+  [
+   "Walks on escalators",
+   "adult",
+   "adult"
+  ],
+  [
+   "Staff, moves first",
+   "staff",
+   "staff"
+  ],
+  [
+   "Youth",
+   "youth",
+   "youth"
+  ],
+  [
+   "Employee",
+   "staff",
+   "staff"
+  ],
+  [
+   "Maintenance worker",
+   "maintenance",
+   "maintenance"
+  ],
+  [
+   "Patient, walking with drip stand",
+   "patientwalk",
+   "patientwalk"
+  ],
+  [
+   "Patient in a bed",
+   "patient",
+   "patient"
+  ]
+ ]
+}

@@ -19,6 +19,8 @@ pub struct RunState {
 
 /// A person to draw: x, y, floor, speed as a fraction of free speed (None when not known), on a stair.
 pub struct Dot {
+    /// which person of the run this is
+    pub ix: usize,
     pub x: f32,
     pub y: f32,
     pub floor: usize,
@@ -117,6 +119,7 @@ impl RunState {
                 if s.place[i] == 1 {
                     let (x, y, f, _) = s.link_pos(i);
                     out.push(Dot {
+                        ix: i,
                         x: x as f32,
                         y: y as f32,
                         floor: f,
@@ -125,6 +128,7 @@ impl RunState {
                     });
                 } else {
                     out.push(Dot {
+                        ix: i,
                         x: s.x[i],
                         y: s.y[i],
                         floor: s.fl[i] as usize,
@@ -167,6 +171,7 @@ impl RunState {
                 Some(spd as f32 / 100.0)
             };
             out.push(Dot {
+                ix: i,
                 x: px,
                 y: py,
                 floor: fl as usize,

@@ -1,5 +1,6 @@
 //! SketchEvacuation (Rust): desktop entry point and web (WebAssembly) entry point.
 mod app;
+mod figures;
 mod plan;
 mod run;
 mod setup;
